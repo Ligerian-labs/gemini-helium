@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Umbra • 57</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../studio/base.css">
+<main id="stage" data-seconds="10"><canvas data-capture width="1920" height="1080" aria-label="An eclipse above a glacial ocean"></canvas></main>
+<script type="x-shader/x-fragment" id="ocean">#version 300 es
+precision highp float;
+uniform float time;
+uniform sampler2D field;
+out vec4 outColor;
+const vec3 fire=vec3(1.,.452,.155);
+const mat2 spin=mat2(.80,.60,-.60,.80);
+float noise(vec2 p){return textureLod(field,p/256.,0.).r;}
+float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float fbm(vec2 p){
+ float a=0.;float gain=.51;
+ for(int i=0;i<6;i++){a+=gain*noise(p);p=spin*p*2.08+3.1;gain*=.51;}
+ return a;
+}
+float ridge(float x,float layer){
+ vec2 p=vec2(4.5*x,layer*10.4);
+ float k=fbm(p);
+ return .009+(.036+.35*smoothstep(.04,1.,abs(x-.06)))*(.23+.81*k)+.027*noise(p*2.)+.01*noise(p*21.);
+}
+vec3 sky(vec2 uv,vec2 sun,bool reflected) {
+ float y=max(.0,uv.y);
+ vec2 p=uv-sun;
+ float r=length(p);
+ float a=atan(p.y,p.x);
+ vec2 radial=p/max(.0001,r);
+ float starSize=.192;
+ float d=r-starSize;
+ float haze=exp(-y*6.8);
+ vec3 col=mix(vec3(.036,.065,.132),vec3(.17,.296,.392),exp(-y*2.9));
+ col=mix(col,vec3(.85,.435,.242),haze*.91);
+ col+=vec3(.25,.075,.03)*exp(-abs(uv.y)*27.);
+ if(!reflected){
+  vec2 s=uv*410.;vec2 id=floor(s);float h=hash(id);
+  col+=smoothstep(.15,.43,y)*step(.979,h)*smoothstep(.47,0.,length(fract(s)-.5))*(.2+.65*hash(id+7.43));
+  vec2 q=vec2(uv.x*2.+time*.011,y*8.)+vec2(.1,.24)*fbm(uv*5.);
+  float cloud=smoothstep(.41,.78,fbm(q));
+  col+=cloud*vec3(.21,.125,.089)*(.6+haze);
+  col+=vec3(.205,.092,.032)*smoothstep(.54,.91,fbm(q*vec2(2.4,6.)))*exp(-2.*y);
+ }
+ float rays=fbm(radial*8.+r*.66+time*.037)*.65+.35*fbm(radial*33.+time*.05);
+ vec3 corona=fire*(.44*exp(-abs(d)*6.)+.72*exp(-abs(d)*23.));
+ corona+=fire*(.19+pow(rays*1.41,4.0))*exp(-abs(d)*(12.+18.*rays));
+ col+=corona;
+ vec3 disc=vec3(.016,.029,.054)+vec3(.09,.048,.045)*exp(-max(0.,-d)*45.);
+ col=mix(disc,col,smoothstep(-.001,.001,d));
+ float hot=smoothstep(.04,.18,r)*exp(-length(radial-vec2(cos(-1.88+time*.14),sin(-1.88+time*.14)))*5.);
+ col+=vec3(1.,.64,.25)*(1.55+hot*4.)*exp(-abs(d)*355.);
+ col+=vec3(1.,.7,.32)*hot*1.7*exp(-abs(d)*40.);
+ col+=vec3(1.,.42,.09)*hot*.4*exp(-abs(d)*12.);
+ return col;
+}
+vec2 slope(vec2 p,float dist){
+ vec2 wind=vec2(.52,-.72)*time;
+ vec2 g=vec2(0.);
+ float amp=.24;
+ for(int i=0;i<7;i++){
+  vec2 coord=p+wind;
+  float n=noise(coord);
+  vec2 dir=vec2(noise(coord+.53),noise(coord+vec2(-.42,.71)))-.5;
+  g+=dir*amp*(.67+.78*n)/(1.+dist*.008*exp2(float(i)));
+  p=spin*p*2.04+dir*.42;
+  wind=spin*wind*1.15;
+  amp*=.87;
+ }
+ return g;
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-vec2(960.,540.))/1080.;
+ float t=time/10.;
+ float rise=t*t*(3.-2.*t);
+ float lens=1.22-rise*.265;
+ vec2 ray=uv*lens;
+ ray.y+=.084+.044*rise;
+ float pan=mix(-.11,.073,rise);
+ ray.x+=pan;
+ vec2 sun=vec2(.015,.297);
+ vec3 col=vec3(0.);
+ if(ray.y>=0.){
+  col=sky(ray,sun,false);
+  for(int j=0;j<3;j++){
+   float k=float(j);
+   float x=ray.x+time*(.0007+k*.0015);
+   float m=ridge(x,1.+k)*(.98-k*.22);
+   float edge=m-ray.y;
+   float relief=ridge(x+.003,1.+k)*(.98-k*.22)-m;
+   vec3 rock=mix(vec3(.44,.268,.227),vec3(.035,.076,.109),.49*k);
+   rock+=fire*(.12+.32*exp(-abs(ray.x)*4.))*exp(-k*.84);
+   rock+=vec3(.12,.109,.09)*smoothstep(.001,.011,relief*sign(-x))*exp(-max(edge,0.)*38.);
+   rock+=vec3(.16,.111,.094)*(fbm(vec2(122.*x+55.*ray.y,25.*ray.y+17.*k))-.48)*smoothstep(.0,.13,abs(x)); col=mix(col,rock,smoothstep(-.001,.001,edge));
+  }
+ }else{
+  float height=1.06+1.62*rise;
+  float z=height/(-ray.y);
+  vec2 sea=vec2(ray.x*z+1.3*t,z+time*1.63);
+  vec2 g=slope(sea*vec2(.90,2.1),z);
+  g.y+=.046*sin(5.*sea.y+1.6*sea.x+.86*time);
+  vec3 norm=normalize(vec3(g.x,1.,g.y));
+  vec3 rd=normalize(vec3(ray,1.));
+  vec3 reflected=reflect(rd,norm);
+  vec2 look=reflected.xy/max(.25,reflected.z);
+  float strength=pow(clamp(1.-dot(norm,-rd),0.,1.),4.);
+  vec3 water=vec3(.019,.066,.094)+vec3(.01,.048,.05)*g.y;
+  vec3 env=sky(look,sun,true);
+  env=mix(vec3(.07,.111,.14),env,smoothstep(.012,.103,look.y-.11*abs(look.x)));
+  float band=exp(-10.*abs(look.x-sun.x))*smoothstep(-.02,.08,look.y);
+  col=mix(water,env,.118+strength*.48);
+  col+=fire*band*(.19+.65*strength);
+  col+=fire*band*pow(max(0.,1.-abs(look.y-.1)*5.),6.);
+  col=mix(col,vec3(.19,.168,.155),smoothstep(70.,300.,z));
+ }
+ float v=clamp(1.-dot(uv,uv)*.43,0.,1.);
+ col=1.-exp(-col*1.34);
+ col=pow(col,vec3(1.05,1.,.97))*v;
+ col+=.027*(hash(gl_FragCoord.xy)-.5);
+ outColor=vec4(col,1.);
+}
+</script>
+<script>
+const gl=document.querySelector('canvas').getContext('webgl2',{alpha:false,preserveDrawingBuffer:true,antialias:false});
+if(!gl){document.querySelector('main').innerHTML='<video autoplay loop muted playsinline src="../exports/eclipse.mp4"></video>';throw new Error('WebGL 2 unavailable. Showing the render.')}
+const program=gl.createProgram();
+function shader(type,src){
+ const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ gl.attachShader(program,s);
+}
+shader(gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}');
+shader(gl.FRAGMENT_SHADER,document.getElementById('ocean').textContent);
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+let seed=71;
+const data=Uint8Array.from({length:65536},()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24});
+gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,256,256,0,gl.RED,gl.UNSIGNED_BYTE,data);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+const clock=gl.getUniformLocation(program,'time');
+window.draw=t=>{gl.uniform1f(clock,t);gl.drawArrays(gl.TRIANGLES,0,3)};
+</script><script src="../studio/player.js"></script></html>

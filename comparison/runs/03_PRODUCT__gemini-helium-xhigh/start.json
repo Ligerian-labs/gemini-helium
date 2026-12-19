@@ -1,0 +1,7 @@
+{
+  "model": "gemini-helium-xhigh",
+  "study": "03_PRODUCT",
+  "start": "2026-12-19T15:55:28.903219+00:00",
+  "prompt_sha256": "6b75bd34748554b03d0c77f8eac2ff1bb2a18faeb4ad628ffeeed22010e86cd8",
+  "deliverable": "index.html"
+}

@@ -1,0 +1,55 @@
+{
+  "conversation_id": "run-1f42712c05b23bd4",
+  "model": "gemini-helium-xhigh",
+  "step_totals": {
+    "input_tokens": 335313,
+    "output_tokens": 89257,
+    "cache_read_tokens": 4523714,
+    "thinking_tokens": 35975,
+    "total_tokens": 424570
+  },
+  "tool_steps": 68,
+  "tool_errors": [],
+  "frames": 300,
+  "changes": [
+    [
+      60,
+      1.358
+    ],
+    [
+      151,
+      203.864
+    ],
+    [
+      162,
+      0.896
+    ],
+    [
+      259,
+      1.758
+    ]
+  ],
+  "peak_changes": [
+    151,
+    259,
+    60,
+    162,
+    1,
+    155
+  ],
+  "max_mae": 203.8641,
+  "mean_mae": 0.6955,
+  "alert": [
+    151,
+    161,
+    11
+  ],
+  "exact_alert": true,
+  "dark": [
+    151,
+    299,
+    149
+  ],
+  "mean_ssim": 0.88385,
+  "worst_frame": 151
+}

@@ -1,0 +1,124 @@
+{
+  "svg_detail": "All tracks last ten seconds and repeat indefinitely. All three SVGs use native SMIL without scripts or external links. Neon moves three schools of fish by one pattern width, so their translation values reset even though the artwork appears continuous. For all three clips, mean absolute RGB change from frame 299 to 0 was smaller than from 0 to 1. Chrome returned small raster differences at exactly ten seconds. Helium High and Neon also differed at a repeated sample, so the browser snapshots are not bit-identical. See seam.json and svg-checks.json in each run.",
+  "01_REFERENCE": {
+    "verdict": "Helium High",
+    "picks": [
+      0
+    ],
+    "why": "All three caught the 11-frame error and the $999 price. High came closest to the source across 300 frames. For an editable calculator with prices derived from inputs, XHigh offers a useful trade-off.",
+    "scores": [
+      [
+        5,
+        5,
+        "The header, chart and spacing stay closest to the original. Four clean cuts preserve the glitch and recovery. Each state stores its own demo values, so changing a rate means editing several rows."
+      ],
+      [
+        4,
+        5,
+        "A clear keyframe table separates the temporary price override from calculated costs. The header stops at the design edges and several controls shift slightly, lowering the visual match."
+      ],
+      [
+        4,
+        5,
+        "The timeline and pricing functions are easy to extend. The alert lands exactly, but the chart, icons and bottom panel sit farther from their positions in the source."
+      ]
+    ]
+  },
+  "02_SVG": {
+    "verdict": "Helium High",
+    "picks": [
+      0
+    ],
+    "why": "High pairs a readable silhouette with a convincing bell contraction and delayed tentacle motion. All 870 tracks close on their starting values. XHigh adds intricate light and foliage, with one broken outline in the original.",
+    "scores": [
+      [
+        5,
+        5,
+        "The searchlight leads straight to the glowing bell. Fine tendrils lag behind each pulse, and the large kelp shapes frame the encounter without hiding the sub. All 870 tracks close."
+      ],
+      [
+        5,
+        5,
+        "The strongest shafts of light and most detailed foliage. All 939 tracks close. Chrome drops part of a seabed stroke because one Bézier command is incomplete. A separate download fixes that stroke."
+      ],
+      [
+        4,
+        4,
+        "The finely drawn sub and broad pink bell read well against an open sea. Three fish layers wrap across repeated artwork. The loop looks continuous, although those three translations reset to different values."
+      ]
+    ]
+  },
+  "03_PRODUCT": {
+    "verdict": "Neon High",
+    "picks": [
+      2
+    ],
+    "why": "Neon gives each kind of noise a distinct graphic treatment, then makes the cleanup easy to follow. XHigh builds the most convincing editor. High delivered a clear first cut in just under four minutes.",
+    "scores": [
+      [
+        4,
+        4,
+        "A compact edit with a clear click and a restrained final mark. The repeated waveform lobes feel stylized. The comparison sweeps through center quickly, giving the viewer less time to read both states."
+      ],
+      [
+        5,
+        4,
+        "The irregular peaks, spectrum and moving noise floor make the editor feel real. Strong contrast carries into the final wipe. Some fine labels and status changes compete with the click."
+      ],
+      [
+        5,
+        5,
+        "Hum, hiss and static each get their own moving texture. The orange noise visibly recedes from the waveform, a centered wipe makes the change legible, and the logo gets a clean hold."
+      ]
+    ]
+  },
+  "04_ATTENTION": {
+    "verdict": "Helium XHigh",
+    "picks": [
+      1
+    ],
+    "why": "XHigh makes the arithmetic editable and shows why “boat” changes the meaning of “bank.” Neon is easier to read at 720p. Its scores and weights are supplied separately from the query and key bars.",
+    "scores": [
+      [
+        4,
+        4,
+        "The example links “it” to “key” with a computed 58% weight. The flow into the sum is easy to trace. Six columns and four small feature readouts take time to parse at 720p."
+      ],
+      [
+        4,
+        5,
+        "Five word columns lead from query products to a 60% weight on “boat.” The before and after bars resolve the ambiguity. The full computation is connected, though secondary labels are small."
+      ],
+      [
+        5,
+        5,
+        "The strongest 720p explanation, with plain-language captions and a clear 82% river-plus-flooded cue. The final mixture is computed. Changing the query or keys will not recalculate its scores or weights."
+      ]
+    ]
+  },
+  "summary": "Start with Helium High for matching footage or building an SVG loop. I would use XHigh for a technical explainer with editable math or for a cinematic shader, and Neon High for the Hush launch film. Fourteen sessions finished normally. Neon’s WebGL session timed out, but its saved HTML rendered the full shot.",
+  "05_WEBGL": {
+    "verdict": "Helium XHigh",
+    "picks": [
+      1
+    ],
+    "why": "XHigh makes the forward movement easiest to feel. Near rocks slide past distant ridges, broken gold reflections follow the waves, and the sky keeps its stars. High is an excellent warmer alternative.",
+    "scores": [
+      [
+        5,
+        5,
+        "A low camera, textured foreground swells and a soft amber corona give the shot real weight. The sharp coastal spires move toward the edges and clear the horizon as the camera advances."
+      ],
+      [
+        5,
+        5,
+        "The dark water separates the bright reflection from the sky. Moving sea stacks, fine rays around the eclipse and distant ridges hold up throughout the shot. The most convincing depth of the three."
+      ],
+      [
+        3,
+        4,
+        "The water and gold haze work well, but stepped mountain edges and small gaps above peaks distract in motion. The session timed out. The saved HTML still played and returned repeatable frames."
+      ]
+    ]
+  }
+}

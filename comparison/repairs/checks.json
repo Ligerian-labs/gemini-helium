@@ -1,0 +1,16 @@
+[
+  {
+    "path": "comparison/runs/02_SVG__gemini-helium-xhigh/dive.svg",
+    "tracks": 939,
+    "groupIds": 180,
+    "warnings": [
+      "Error: <path> attribute d: Unexpected end of attribute. Expected number, \"…820,855 1940,862\"."
+    ]
+  },
+  {
+    "path": "comparison/repairs/helium-xhigh-dive.svg",
+    "tracks": 939,
+    "groupIds": 180,
+    "warnings": []
+  }
+]

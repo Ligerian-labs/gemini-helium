@@ -1,0 +1,15 @@
+{
+  "key": "01_REFERENCE__gemini-helium-xhigh",
+  "seconds": 10,
+  "errors": [],
+  "external": [],
+  "typecheck": true,
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "r_frame_rate": "30/1",
+    "duration": "10.000000",
+    "nb_frames": "300"
+  },
+  "ok": true
+}

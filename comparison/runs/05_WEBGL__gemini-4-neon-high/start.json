@@ -1,0 +1,7 @@
+{
+  "model": "gemini-4-neon-high",
+  "study": "05_WEBGL",
+  "start": "2026-12-19T15:44:26.929800+00:00",
+  "prompt_sha256": "7ba6f5d06c407c2b8523ad87886d4cdcc3587a05ab039fedc02e291dd126ae25",
+  "deliverable": "index.html"
+}

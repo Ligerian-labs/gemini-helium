@@ -1,0 +1,29 @@
+{
+  "name": "helium-motion-studies",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.4",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "render": "node studio/render.mjs",
+    "test": "node checks/check.mjs && node checks/gallery.mjs",
+    "build": "pnpm typecheck && node 02_SVG/draw.mjs && node studio/briefs.mjs --refresh && pnpm render && node studio/compare.mjs && pnpm test"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "remotion": "4.0.550",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "playwright": "1.64.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2",
+    "prettier": "3.10.3"
+  }
+}

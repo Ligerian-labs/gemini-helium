@@ -1,0 +1,756 @@
+{
+  "conversation_id": "run-0e7b5c1ecfafeb20",
+  "model": "gemini-4-neon-high",
+  "steps": [
+    {
+      "index": 0,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 1,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 16665,
+        "output_tokens": 924,
+        "thinking_tokens": 827,
+        "cache_read_tokens": 0,
+        "total_tokens": 17589
+      }
+    },
+    {
+      "index": 2,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 3,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3583,
+        "output_tokens": 416,
+        "thinking_tokens": 281,
+        "cache_read_tokens": 14198,
+        "total_tokens": 3999
+      }
+    },
+    {
+      "index": 4,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 5,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2506,
+        "output_tokens": 744,
+        "thinking_tokens": 163,
+        "cache_read_tokens": 15732,
+        "total_tokens": 3250
+      }
+    },
+    {
+      "index": 6,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 7,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3547,
+        "output_tokens": 215,
+        "thinking_tokens": 98,
+        "cache_read_tokens": 16248,
+        "total_tokens": 3762
+      }
+    },
+    {
+      "index": 8,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 9,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 10,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2839,
+        "output_tokens": 231,
+        "thinking_tokens": 171,
+        "cache_read_tokens": 19793,
+        "total_tokens": 3070
+      }
+    },
+    {
+      "index": 11,
+      "state": "DONE",
+      "tool_name": "manage_task",
+      "usage": {}
+    },
+    {
+      "index": 12,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3104,
+        "output_tokens": 151,
+        "thinking_tokens": 97,
+        "cache_read_tokens": 20583,
+        "total_tokens": 3255
+      }
+    },
+    {
+      "index": 13,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 14,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 15,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 7376,
+        "output_tokens": 561,
+        "thinking_tokens": 79,
+        "cache_read_tokens": 23685,
+        "total_tokens": 7937
+      }
+    },
+    {
+      "index": 16,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 17,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2951,
+        "output_tokens": 448,
+        "thinking_tokens": 100,
+        "cache_read_tokens": 29012,
+        "total_tokens": 3399
+      }
+    },
+    {
+      "index": 18,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 19,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2672,
+        "output_tokens": 83,
+        "thinking_tokens": 22,
+        "cache_read_tokens": 29914,
+        "total_tokens": 2755
+      }
+    },
+    {
+      "index": 20,
+      "state": "DONE",
+      "tool_name": "manage_task",
+      "usage": {}
+    },
+    {
+      "index": 21,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 22,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2793,
+        "output_tokens": 763,
+        "thinking_tokens": 242,
+        "cache_read_tokens": 31059,
+        "total_tokens": 3556
+      }
+    },
+    {
+      "index": 23,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 24,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3103,
+        "output_tokens": 291,
+        "thinking_tokens": 98,
+        "cache_read_tokens": 31803,
+        "total_tokens": 3394
+      }
+    },
+    {
+      "index": 25,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 26,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 27,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 28,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 29,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 30,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 5211,
+        "output_tokens": 1513,
+        "thinking_tokens": 615,
+        "cache_read_tokens": 34904,
+        "total_tokens": 6724
+      }
+    },
+    {
+      "index": 31,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 32,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2393,
+        "output_tokens": 118,
+        "thinking_tokens": 37,
+        "cache_read_tokens": 40113,
+        "total_tokens": 2511
+      }
+    },
+    {
+      "index": 33,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 34,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3813,
+        "output_tokens": 740,
+        "thinking_tokens": 272,
+        "cache_read_tokens": 40457,
+        "total_tokens": 4553
+      }
+    },
+    {
+      "index": 35,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 36,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 37,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3577,
+        "output_tokens": 2408,
+        "thinking_tokens": 1950,
+        "cache_read_tokens": 44268,
+        "total_tokens": 5985
+      }
+    },
+    {
+      "index": 38,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 39,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2508,
+        "output_tokens": 414,
+        "thinking_tokens": 46,
+        "cache_read_tokens": 47843,
+        "total_tokens": 2922
+      }
+    },
+    {
+      "index": 40,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 41,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2599,
+        "output_tokens": 1825,
+        "thinking_tokens": 719,
+        "cache_read_tokens": 48302,
+        "total_tokens": 4424
+      }
+    },
+    {
+      "index": 42,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 43,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2530,
+        "output_tokens": 2654,
+        "thinking_tokens": 766,
+        "cache_read_tokens": 50899,
+        "total_tokens": 5184
+      }
+    },
+    {
+      "index": 44,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 45,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 46,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 47,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2299,
+        "output_tokens": 2230,
+        "thinking_tokens": 174,
+        "cache_read_tokens": 54739,
+        "total_tokens": 4529
+      }
+    },
+    {
+      "index": 48,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 49,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 4313,
+        "output_tokens": 3105,
+        "thinking_tokens": 991,
+        "cache_read_tokens": 56786,
+        "total_tokens": 7418
+      }
+    },
+    {
+      "index": 50,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 51,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 5585,
+        "output_tokens": 3783,
+        "thinking_tokens": 1854,
+        "cache_read_tokens": 61097,
+        "total_tokens": 9368
+      }
+    },
+    {
+      "index": 52,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 53,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 5766,
+        "output_tokens": 3761,
+        "thinking_tokens": 2818,
+        "cache_read_tokens": 66680,
+        "total_tokens": 9527
+      }
+    },
+    {
+      "index": 54,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 55,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3797,
+        "output_tokens": 64,
+        "thinking_tokens": 17,
+        "cache_read_tokens": 72444,
+        "total_tokens": 3861
+      }
+    },
+    {
+      "index": 56,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 57,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3234,
+        "output_tokens": 3377,
+        "thinking_tokens": 1778,
+        "cache_read_tokens": 74192,
+        "total_tokens": 6611
+      }
+    },
+    {
+      "index": 58,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 59,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3774,
+        "output_tokens": 4063,
+        "thinking_tokens": 3018,
+        "cache_read_tokens": 77424,
+        "total_tokens": 7837
+      }
+    },
+    {
+      "index": 60,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 61,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 4345,
+        "output_tokens": 2667,
+        "thinking_tokens": 2247,
+        "cache_read_tokens": 81196,
+        "total_tokens": 7012
+      }
+    },
+    {
+      "index": 62,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 63,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2703,
+        "output_tokens": 59,
+        "thinking_tokens": 13,
+        "cache_read_tokens": 85539,
+        "total_tokens": 2762
+      }
+    },
+    {
+      "index": 64,
+      "state": "DONE",
+      "tool_name": "read_file",
+      "usage": {}
+    },
+    {
+      "index": 65,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3241,
+        "output_tokens": 16889,
+        "thinking_tokens": 4706,
+        "cache_read_tokens": 86193,
+        "total_tokens": 20130
+      }
+    },
+    {
+      "index": 66,
+      "state": "DONE",
+      "tool_name": "write_file",
+      "usage": {}
+    },
+    {
+      "index": 67,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 16914,
+        "output_tokens": 625,
+        "thinking_tokens": 360,
+        "cache_read_tokens": 89432,
+        "total_tokens": 17539
+      }
+    },
+    {
+      "index": 68,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 69,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3123,
+        "output_tokens": 546,
+        "thinking_tokens": 219,
+        "cache_read_tokens": 104297,
+        "total_tokens": 3669
+      }
+    },
+    {
+      "index": 70,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 71,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {}
+    },
+    {
+      "index": 72,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 4589,
+        "output_tokens": 602,
+        "thinking_tokens": 205,
+        "cache_read_tokens": 107418,
+        "total_tokens": 5191
+      }
+    },
+    {
+      "index": 73,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 74,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2766,
+        "output_tokens": 101,
+        "thinking_tokens": 13,
+        "cache_read_tokens": 109958,
+        "total_tokens": 2867
+      }
+    },
+    {
+      "index": 75,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 76,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2186,
+        "output_tokens": 1328,
+        "thinking_tokens": 174,
+        "cache_read_tokens": 110675,
+        "total_tokens": 3514
+      }
+    },
+    {
+      "index": 77,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 78,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2057,
+        "output_tokens": 139,
+        "thinking_tokens": 25,
+        "cache_read_tokens": 112213,
+        "total_tokens": 2196
+      }
+    },
+    {
+      "index": 79,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 80,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2074,
+        "output_tokens": 3313,
+        "thinking_tokens": 2645,
+        "cache_read_tokens": 113036,
+        "total_tokens": 5387
+      }
+    },
+    {
+      "index": 81,
+      "state": "DONE",
+      "tool_name": "edit_file",
+      "usage": {}
+    },
+    {
+      "index": 82,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 3366,
+        "output_tokens": 195,
+        "thinking_tokens": 87,
+        "cache_read_tokens": 115108,
+        "total_tokens": 3561
+      }
+    },
+    {
+      "index": 83,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 84,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2949,
+        "output_tokens": 650,
+        "thinking_tokens": 586,
+        "cache_read_tokens": 116425,
+        "total_tokens": 3599
+      }
+    },
+    {
+      "index": 85,
+      "state": "DONE",
+      "tool_name": "run_command",
+      "usage": {}
+    },
+    {
+      "index": 86,
+      "state": "DONE",
+      "tool_name": null,
+      "usage": {
+        "input_tokens": 2937,
+        "output_tokens": 1075,
+        "thinking_tokens": 42,
+        "cache_read_tokens": 117325,
+        "total_tokens": 4012
+      }
+    }
+  ]
+}

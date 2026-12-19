@@ -1,0 +1,7 @@
+{
+  "model": "gemini-helium-xhigh",
+  "study": "02_SVG",
+  "start": "2026-12-19T15:55:28.902913+00:00",
+  "prompt_sha256": "0cc7429ba726812b69aede6cbae8badab0e254995bc56125db997683e0c2206a",
+  "deliverable": "dive.svg"
+}

@@ -1,0 +1,1917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Transformer Self-Attention — One Head in 15 Seconds</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #070e1c;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas#stage {
+    display: block;
+    width: min(100vw, 177.777778vh);
+    height: min(100vh, 56.25vw);
+    aspect-ratio: 16 / 9;
+    background: #0b1528;
+    box-shadow: 0 24px 90px rgba(0, 0, 0, 0.65);
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080" aria-label="15-second technical animation explaining one head of transformer self-attention"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // CONSTANTS & PALETTE — Dark navy technical drawing, lilac, pistachio, white
+  // =========================================================================
+  const W = 1920;
+  const H = 1080;
+  const DURATION = 15.0;
+
+  const C = {
+    bgDeep:      '#08101f',
+    bgNavy:      '#0b1528',
+    panel:       '#0f1c35',
+    panelLift:   '#132442',
+    panelFocus:  '#182447',
+    lineFaint:   'rgba(195, 212, 240, 0.10)',
+    lineSubtle:  'rgba(195, 212, 240, 0.22)',
+    lineMid:     'rgba(220, 232, 250, 0.36)',
+    lineBright:  'rgba(244, 247, 252, 0.72)',
+    white:       '#f4f7fc',
+    whiteSoft:   '#c5d1e6',
+    whiteMuted:  '#8296b8',
+    whiteDim:    '#4b5f82',
+    lilac:       '#c7a6ff',
+    lilacBright: '#e2d2ff',
+    lilacSoft:   'rgba(199, 166, 255, 0.16)',
+    lilacLine:   'rgba(199, 166, 255, 0.52)',
+    lilacDeep:   '#6d539e',
+    pistachio:   '#bfe8a2',
+    pistBright:  '#dcf7c8',
+    pistSoft:    'rgba(191, 232, 162, 0.15)',
+    pistLine:    'rgba(191, 232, 162, 0.56)',
+    pistMid:     '#8ab975',
+    pistDim:     '#5f8554',
+    gridMinor:   'rgba(182, 206, 245, 0.042)',
+    gridMajor:   'rgba(182, 206, 245, 0.088)',
+  };
+
+  const FONT_SANS = '"SF Pro Display", "Helvetica Neue", Arial, sans-serif';
+  const FONT_MONO = '"SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace';
+
+  // =========================================================================
+  // REAL, VERIFIABLE 1-HEAD SELF-ATTENTION MATH (illustrative d_k = 4)
+  // =========================================================================
+  const DK = 4;
+  const SQRT_DK = Math.sqrt(DK); // 2
+  const FOCUS_IDX = 4; // "bank"
+
+  const TOKENS = [
+    { word: 'The',  role: 'DET',          k: [0, 0, 0, 1], v: [0.00, 0.00, 0.00, 0.40], ribbon: '#7f95b9' },
+    { word: 'boat', role: 'NOUN',         k: [2, 2, 0, 0], v: [1.00, 0.40, 0.00, 0.10], ribbon: '#bfe8a2' },
+    { word: 'hit',  role: 'VERB',         k: [1, 2, 1, 0], v: [0.10, 0.90, 0.00, 0.10], ribbon: '#7ea976' },
+    { word: 'the',  role: 'DET',          k: [0, 0, 0, 1], v: [0.00, 0.00, 0.00, 0.40], ribbon: '#697fa3' },
+    { word: 'bank', role: 'NOUN · FOCUS', k: [1, 0, 2, 0], v: [0.50, 0.00, 0.50, 0.20], ribbon: '#c7a6ff' },
+  ];
+
+  const Q_BANK = [2, 1, 0, 1];
+  const V_LABELS = [
+    { key: 'W', name: 'Water',  color: C.pistachio, hatch: false },
+    { key: 'M', name: 'Motion', color: '#d7eec8',   hatch: false },
+    { key: '$', name: 'Money',  color: '#d9e2f2',   hatch: true  },
+    { key: 'F', name: 'Form',   color: '#6f87ad',   hatch: false },
+  ];
+
+  // Exact forward computation (zero magic hardcoded numbers)
+  const PRODS   = TOKENS.map(tok => tok.k.map((kv, j) => Q_BANK[j] * kv));
+  const DOTS    = PRODS.map(p => p.reduce((a, b) => a + b, 0));       // [1, 6, 4, 1, 2]
+  const SCALED  = DOTS.map(d => d / SQRT_DK);                          // [0.5, 3.0, 2.0, 0.5, 1.0]
+  const MAX_S   = Math.max(...SCALED);
+  const EXPS    = SCALED.map(s => Math.exp(s - MAX_S));
+  const EXP_SUM = EXPS.reduce((a, b) => a + b, 0);
+  const WEIGHTS = EXPS.map(e => e / EXP_SUM);                          // [0.0492, 0.5997, 0.2206, 0.0492, 0.0812]
+  const Z_BEFORE = TOKENS[FOCUS_IDX].v.slice();                        // [0.50, 0.00, 0.50, 0.20]
+  const Z_AFTER  = [0, 1, 2, 3].map(d =>
+    TOKENS.reduce((acc, tok, i) => acc + WEIGHTS[i] * tok.v[d], 0)
+  );                                                                   // [0.662, 0.438, 0.041, 0.137]
+
+  // =========================================================================
+  // LAYOUT GEOMETRY (1920 x 1080 logical drafting sheet)
+  // =========================================================================
+  const FRAME = { x: 32, y: 20, w: 1856, h: 1040 };
+  const COL_W = 248;
+  const COL_GAP = 66;
+  const COL_X0 = 230;
+  const COL_CX = TOKENS.map((_, i) => COL_X0 + i * (COL_W + COL_GAP) + COL_W / 2);
+  // COL_CX = [354, 668, 982, 1296, 1610]
+  const RAIL_L = { x: 54, w: 158 };
+  const RAIL_R = { x: 1752, w: 116 };
+
+  const Y = {
+    headerTop:  24,
+    headerBot:  106,
+    arcsTop:    112,
+    arcsBot:    212,
+    tokTop:     214,
+    tokH:       86,
+    kTop:       314,
+    kH:         68,
+    qBusY:      408,
+    scoreTop:   440,
+    scoreH:     100,
+    softRailY:  547,
+    softTop:    556,
+    softH:      94,
+    valTop:     664,
+    valH:       106,
+    ctxTop:     826,
+    ctxH:       172,
+    footTop:    1014,
+    footH:      40,
+  };
+
+  const BAYS = {
+    before: { x: 54,   y: Y.ctxTop, w: 498, h: Y.ctxH },
+    mix:    { x: 618,  y: Y.ctxTop, w: 650, h: Y.ctxH },
+    after:  { x: 1334, y: Y.ctxTop, w: 534, h: Y.ctxH },
+  };
+  const MIX_BAR = { x: BAYS.mix.x + 22, y: BAYS.mix.y + 8, w: BAYS.mix.w - 44, h: 42 };
+
+  const PHASES = [
+    { num: '01', start: 0.0,  end: 2.5,  short: 'SETUP & Q/K', title: '01 · 0.0–2.5s  TOKENIZE & PROJECT Q / K', color: C.lilac },
+    { num: '02', start: 2.5,  end: 6.0,  short: 'Q · K / √dₖ', title: '02 · 2.5–6.0s  COMPARE Q_bank · Kᵢ ÷ √4', color: C.lilac },
+    { num: '03', start: 6.0,  end: 9.0,  short: 'SOFTMAX',     title: '03 · 6.0–9.0s  NORMALIZE VIA SOFTMAX',     color: C.lilacBright },
+    { num: '04', start: 9.0,  end: 11.8, short: 'wᵢ · Vᵢ MIX', title: '04 · 9.0–11.8s  SCALE & MIX VALUES',       color: C.pistachio },
+    { num: '05', start: 11.8, end: 15.0, short: 'CONTEXT',     title: '05 · 11.8–15.0s  "bank" → SHORE',          color: C.pistachio },
+  ];
+
+  // =========================================================================
+  // PURE EASING & MATH UTILITIES (no state, no wall-clock, no Math.random)
+  // =========================================================================
+  const clamp = (v, a = 0, b = 1) => v < a ? a : (v > b ? b : v);
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const span = (t, t0, t1) => clamp((t - t0) / (t1 - t0), 0, 1);
+
+  const easeOutCubic = u => 1 - Math.pow(1 - u, 3);
+  const easeInOutCubic = u => u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  const easeOutQuart = u => 1 - Math.pow(1 - u, 4);
+  const easeOutBackSoft = u => {
+    const c1 = 1.15;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  };
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hexToRgba(hex, a) {
+    const h = hex.replace('#', '');
+    const n = parseInt(h, 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    return `rgba(${r},${g},${b},${a})`;
+  }
+
+  function cubicPt(p0, p1, p2, p3, u) {
+    const m = 1 - u;
+    const m2 = m * m;
+    const u2 = u * u;
+    return {
+      x: m2 * m * p0.x + 3 * m2 * u * p1.x + 3 * m * u2 * p2.x + u2 * u * p3.x,
+      y: m2 * m * p0.y + 3 * m2 * u * p1.y + 3 * m * u2 * p2.y + u2 * u * p3.y,
+    };
+  }
+
+  function cubicTan(p0, p1, p2, p3, u) {
+    const m = 1 - u;
+    return {
+      x: 3 * m * m * (p1.x - p0.x) + 6 * m * u * (p2.x - p1.x) + 3 * u * u * (p3.x - p2.x),
+      y: 3 * m * m * (p1.y - p0.y) + 6 * m * u * (p2.y - p1.y) + 3 * u * u * (p3.y - p2.y),
+    };
+  }
+
+  // =========================================================================
+  // CANVAS SETUP + PRE-BAKED STATIC BLUEPRINT LAYER (100% deterministic)
+  // =========================================================================
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  function setupCanvasResolution() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(W * dpr);
+    const targetH = Math.round(H * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Diagonal hatch pattern for the competing "Money" bar
+  const hatchCanvas = document.createElement('canvas');
+  hatchCanvas.width = 16;
+  hatchCanvas.height = 16;
+  const hctx = hatchCanvas.getContext('2d');
+  hctx.fillStyle = 'rgba(217, 226, 242, 0.24)';
+  hctx.fillRect(0, 0, 16, 16);
+  hctx.strokeStyle = 'rgba(244, 247, 252, 0.58)';
+  hctx.lineWidth = 2;
+  hctx.beginPath();
+  hctx.moveTo(-4, 16); hctx.lineTo(16, -4);
+  hctx.moveTo(4, 20);  hctx.lineTo(20, 4);
+  hctx.stroke();
+  const moneyHatch = ctx.createPattern(hatchCanvas, 'repeat');
+
+  // Pre-rendered static blueprint background
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W;
+  bgCanvas.height = H;
+  const bctx = bgCanvas.getContext('2d');
+
+  (function buildBlueprintBackdrop() {
+    // Rich dark navy radial backdrop
+    const grad = bctx.createRadialGradient(W * 0.52, H * 0.42, 120, W * 0.5, H * 0.5, 1180);
+    grad.addColorStop(0, '#10203b');
+    grad.addColorStop(0.62, '#0b1528');
+    grad.addColorStop(1, '#070f1e');
+    bctx.fillStyle = grad;
+    bctx.fillRect(0, 0, W, H);
+
+    // Subtle deterministic drafting grain
+    const rng = mulberry32(40961);
+    bctx.fillStyle = 'rgba(220, 232, 255, 0.018)';
+    for (let i = 0; i < 3600; i++) {
+      const gx = rng() * W;
+      const gy = rng() * H;
+      bctx.fillRect(gx, gy, 1.4, 1.4);
+    }
+
+    // Minor 40px technical grid
+    bctx.strokeStyle = C.gridMinor;
+    bctx.lineWidth = 1;
+    bctx.beginPath();
+    for (let x = FRAME.x; x <= FRAME.x + FRAME.w; x += 40) {
+      bctx.moveTo(x + 0.5, FRAME.y);
+      bctx.lineTo(x + 0.5, FRAME.y + FRAME.h);
+    }
+    for (let y = FRAME.y; y <= FRAME.y + FRAME.h; y += 40) {
+      bctx.moveTo(FRAME.x, y + 0.5);
+      bctx.lineTo(FRAME.x + FRAME.w, y + 0.5);
+    }
+    bctx.stroke();
+
+    // Major 160px technical grid
+    bctx.strokeStyle = C.gridMajor;
+    bctx.lineWidth = 1;
+    bctx.beginPath();
+    for (let x = FRAME.x; x <= FRAME.x + FRAME.w; x += 160) {
+      bctx.moveTo(x + 0.5, FRAME.y);
+      bctx.lineTo(x + 0.5, FRAME.y + FRAME.h);
+    }
+    for (let y = FRAME.y; y <= FRAME.y + FRAME.h; y += 160) {
+      bctx.moveTo(FRAME.x, y + 0.5);
+      bctx.lineTo(FRAME.x + FRAME.w, y + 0.5);
+    }
+    bctx.stroke();
+
+    // Registration '+' crosshairs at major intersections
+    bctx.strokeStyle = 'rgba(205, 222, 250, 0.14)';
+    bctx.lineWidth = 1.2;
+    for (let x = FRAME.x + 160; x < FRAME.x + FRAME.w; x += 160) {
+      for (let y = FRAME.y + 160; y < FRAME.y + FRAME.h; y += 160) {
+        bctx.beginPath();
+        bctx.moveTo(x - 5, y); bctx.lineTo(x + 5, y);
+        bctx.moveTo(x, y - 5); bctx.lineTo(x, y + 5);
+        bctx.stroke();
+      }
+    }
+
+    // Outer technical sheet double border
+    bctx.strokeStyle = 'rgba(216, 228, 248, 0.28)';
+    bctx.lineWidth = 1.5;
+    bctx.strokeRect(FRAME.x, FRAME.y, FRAME.w, FRAME.h);
+    bctx.strokeStyle = 'rgba(182, 206, 245, 0.10)';
+    bctx.lineWidth = 1;
+    bctx.strokeRect(FRAME.x - 6, FRAME.y - 6, FRAME.w + 12, FRAME.h + 12);
+
+    // Corner L-brackets
+    const corners = [
+      [FRAME.x, FRAME.y, 1, 1],
+      [FRAME.x + FRAME.w, FRAME.y, -1, 1],
+      [FRAME.x, FRAME.y + FRAME.h, 1, -1],
+      [FRAME.x + FRAME.w, FRAME.y + FRAME.h, -1, -1],
+    ];
+    bctx.strokeStyle = 'rgba(244, 247, 252, 0.58)';
+    bctx.lineWidth = 2.5;
+    for (const [cx, cy, dx, dy] of corners) {
+      bctx.beginPath();
+      bctx.moveTo(cx + dx * 22, cy);
+      bctx.lineTo(cx, cy);
+      bctx.lineTo(cx, cy + dy * 22);
+      bctx.stroke();
+    }
+
+    // Subtle margin scale ticks along top and bottom frame
+    bctx.strokeStyle = 'rgba(200, 216, 245, 0.22)';
+    bctx.lineWidth = 1;
+    bctx.beginPath();
+    for (let x = FRAME.x + 80; x < FRAME.x + FRAME.w; x += 80) {
+      const tall = (x - FRAME.x) % 320 === 0 ? 8 : 4;
+      bctx.moveTo(x + 0.5, FRAME.y);
+      bctx.lineTo(x + 0.5, FRAME.y + tall);
+      bctx.moveTo(x + 0.5, FRAME.y + FRAME.h);
+      bctx.lineTo(x + 0.5, FRAME.y + FRAME.h - tall);
+    }
+    bctx.stroke();
+
+    // Header horizontal rule
+    bctx.strokeStyle = 'rgba(216, 228, 248, 0.24)';
+    bctx.lineWidth = 1.25;
+    bctx.beginPath();
+    bctx.moveTo(FRAME.x + 20, Y.headerBot);
+    bctx.lineTo(FRAME.x + FRAME.w - 20, Y.headerBot);
+    bctx.stroke();
+
+    // Subtle vertical column alignment guide lines
+    bctx.save();
+    bctx.setLineDash([4, 6]);
+    bctx.strokeStyle = 'rgba(182, 206, 245, 0.08)';
+    bctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      bctx.beginPath();
+      bctx.moveTo(COL_CX[i], Y.tokTop + Y.tokH);
+      bctx.lineTo(COL_CX[i], Y.valTop);
+      bctx.stroke();
+    }
+    bctx.restore();
+  })();
+
+  // =========================================================================
+  // DRAWING PRIMITIVES
+  // =========================================================================
+  function chamferRectPath(c, x, y, w, h, cut = 8) {
+    const k = Math.min(cut, w * 0.25, h * 0.25);
+    c.beginPath();
+    c.moveTo(x + k, y);
+    c.lineTo(x + w - k, y);
+    c.lineTo(x + w, y + k);
+    c.lineTo(x + w, y + h - k);
+    c.lineTo(x + w - k, y + h);
+    c.lineTo(x + k, y + h);
+    c.lineTo(x, y + h - k);
+    c.lineTo(x, y + k);
+    c.closePath();
+  }
+
+  function drawPlate(x, y, w, h, {
+    fill = C.panel,
+    stroke = C.lineSubtle,
+    lineWidth = 1.5,
+    cut = 7,
+    brackets = false,
+    bracketColor = C.white,
+    glow = null,
+    glowBlur = 18,
+  } = {}) {
+    ctx.save();
+    if (glow) {
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = glowBlur;
+    }
+    chamferRectPath(ctx, x, y, w, h, cut);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+    ctx.restore();
+
+    if (brackets) {
+      const L = 12;
+      ctx.save();
+      ctx.strokeStyle = bracketColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x - 1, y + L); ctx.lineTo(x - 1, y + cut); ctx.lineTo(x + cut, y - 1); ctx.lineTo(x + L, y - 1);
+      ctx.moveTo(x + w - L, y - 1); ctx.lineTo(x + w - cut, y - 1); ctx.lineTo(x + w + 1, y + cut); ctx.lineTo(x + w + 1, y + L);
+      ctx.moveTo(x - 1, y + h - L); ctx.lineTo(x - 1, y + h - cut); ctx.lineTo(x + cut, y + h + 1); ctx.lineTo(x + L, y + h + 1);
+      ctx.moveTo(x + w - L, y + h + 1); ctx.lineTo(x + w - cut, y + h + 1); ctx.lineTo(x + w + 1, y + h - cut); ctx.lineTo(x + w + 1, y + h - L);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawPartialCubic(p0, p1, p2, p3, frac, steps = 48) {
+    if (frac <= 0) return;
+    const n = Math.max(2, Math.ceil(steps * frac));
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i <= n; i++) {
+      const u = (i / n) * frac;
+      const pt = cubicPt(p0, p1, p2, p3, u);
+      ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+  }
+
+  function drawPulseDiamond(x, y, size, color, alpha = 1) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size, y);
+    ctx.lineTo(x, y + size);
+    ctx.lineTo(x - size, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = C.white;
+    ctx.beginPath();
+    ctx.arc(x, y, size * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawArrowHead(x, y, angle, size, color, alpha = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-size, -size * 0.56);
+    ctx.lineTo(-size * 0.72, 0);
+    ctx.lineTo(-size, size * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function activePhaseAt(t) {
+    for (let i = PHASES.length - 1; i >= 0; i--) {
+      if (t >= PHASES[i].start) return PHASES[i];
+    }
+    return PHASES[0];
+  }
+
+  function stageGlow(t, idx) {
+    const p = PHASES[idx];
+    const enter = easeOutCubic(span(t, p.start - 0.1, p.start + 0.35));
+    const exit = 1 - easeInOutCubic(span(t, p.end - 0.2, p.end + 0.35));
+    return idx === PHASES.length - 1 ? enter : enter * exit;
+  }
+
+  // =========================================================================
+  // PRECOMPUTED OVERHEAD ARCS (from Focus "bank" to every token)
+  // =========================================================================
+  function arcSpec(i) {
+    const xEnd = COL_CX[i];
+    if (i === FOCUS_IDX) {
+      // Neat self-loop above "bank"
+      return {
+        isSelf: true,
+        p0: { x: xEnd + 54, y: Y.tokTop },
+        p1: { x: xEnd + 74, y: Y.tokTop - 68 },
+        p2: { x: xEnd - 74, y: Y.tokTop - 68 },
+        p3: { x: xEnd - 54, y: Y.tokTop },
+        labelPos: { x: xEnd, y: Y.tokTop - 60 },
+      };
+    }
+    // Offset origin slightly along top of "bank" card so arcs fan cleanly
+    const xStart = COL_CX[FOCUS_IDX] - 66 + (3 - i) * 14;
+    const peakHeights = [96, 82, 54, 30]; // The, boat, hit, the
+    const apexY = Y.tokTop - peakHeights[i];
+    const p0 = { x: xStart, y: Y.tokTop };
+    const p3 = { x: xEnd, y: Y.tokTop };
+    const spanX = p0.x - p3.x;
+    const p1 = { x: p0.x - spanX * 0.20, y: apexY - (peakHeights[i] * 0.28) };
+    const p2 = { x: p3.x + spanX * 0.20, y: apexY - (peakHeights[i] * 0.28) };
+    const mid = cubicPt(p0, p1, p2, p3, 0.5);
+    return { isSelf: false, p0, p1, p2, p3, labelPos: { x: mid.x, y: mid.y - 2 } };
+  }
+  const ARCS = TOKENS.map((_, i) => arcSpec(i));
+
+  // Precomputed stacked bar segment geometry inside Bay B
+  const MIX_SEGS = (() => {
+    let cur = MIX_BAR.x;
+    return TOKENS.map((tok, i) => {
+      const segW = WEIGHTS[i] * MIX_BAR.w;
+      const s = { x: cur, w: segW, cx: cur + segW / 2, color: tok.ribbon };
+      cur += segW;
+      return s;
+    });
+  })();
+
+  // =========================================================================
+  // SECTION RENDERERS (pure functions of t)
+  // =========================================================================
+
+  function drawHeader(t) {
+    const phase = activePhaseAt(t);
+
+    // Eyebrow (includes scale + illustrative note so title has clean breathing room)
+    ctx.font = `600 18px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilac;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FIG. 01  ·  TRANSFORMER SELF-ATTENTION  ·  1 HEAD  ·  dₖ = 4  ·  √dₖ = 2  ·  illustrative Q/K/V', 54, 41);
+
+    // Title
+    ctx.font = `700 42px ${FONT_SANS}`;
+    ctx.fillStyle = C.white;
+    ctx.fillText('How One Token Gains Context', 54, 79);
+
+    // Active Timing Callout Pill (top right, balanced width)
+    const pillW = 556;
+    const pillH = 54;
+    const pillX = FRAME.x + FRAME.w - 22 - pillW;
+    const pillY = 36;
+    drawPlate(pillX, pillY, pillW, pillH, {
+      fill: hexToRgba(phase.color, 0.12),
+      stroke: hexToRgba(phase.color, 0.72),
+      lineWidth: 2,
+      cut: 8,
+      glow: hexToRgba(phase.color, 0.25),
+      glowBlur: 16,
+    });
+
+    // Live indicator diamond inside pill
+    const pulse = 0.78 + 0.22 * Math.sin(t * Math.PI * 2);
+    drawPulseDiamond(pillX + 26, pillY + pillH / 2, 7.5 * pulse, phase.color, 0.95);
+
+    ctx.font = `700 22px ${FONT_MONO}`;
+    ctx.fillStyle = C.white;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(phase.title, pillX + 46, pillY + pillH / 2 + 1);
+  }
+
+  function drawLeftRailBadge(cy, num, label, sub, color, active, revealed) {
+    const x = RAIL_L.x;
+    const w = RAIL_L.w;
+    const h = 58;
+    const y = cy - h / 2;
+    const alpha = lerp(0.32, 1.0, Math.max(revealed, active));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawPlate(x, y, w, h, {
+      fill: active > 0.05 ? hexToRgba(color, 0.13 * active) : 'rgba(15, 28, 53, 0.65)',
+      stroke: active > 0.05 ? hexToRgba(color, lerp(0.28, 0.85, active)) : C.lineSubtle,
+      lineWidth: active > 0.2 ? 2 : 1.25,
+      cut: 6,
+      glow: active > 0.3 ? hexToRgba(color, 0.28 * active) : null,
+      glowBlur: 14,
+    });
+    ctx.font = `700 19px ${FONT_MONO}`;
+    ctx.fillStyle = active > 0.15 ? color : C.whiteSoft;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${num} ${label}`, x + 12, cy - (sub ? 10 : 0));
+    if (sub) {
+      ctx.font = `500 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.fillText(sub, x + 12, cy + 13);
+    }
+    ctx.restore();
+  }
+
+  function drawOverheadArcs(t) {
+    // Arcs scan out during Beat 02 (2.5–3.8s), morph to softmax weights in Beat 03 (7.6–9.0s)
+    // and stream bright packets to "bank" in Beats 04–05 (9.6–14.5s).
+    const scanBase = span(t, 2.55, 3.85);
+    const morphW = easeInOutCubic(span(t, 7.6, 8.95));
+    const flowPhase = span(t, 9.5, 14.5);
+
+    // Subtle header legend on left rail during arc zone
+    const legendAlpha = lerp(0.28, 0.96, easeOutCubic(span(t, 2.4, 3.3)));
+    ctx.save();
+    ctx.globalAlpha = legendAlpha;
+    ctx.font = `600 18px ${FONT_MONO}`;
+    ctx.fillStyle = morphW > 0.3 ? C.pistachio : C.lilac;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(morphW > 0.5 ? 'ATTENTION' : 'QUERY SCAN', RAIL_L.x, 148);
+    ctx.font = `500 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.whiteMuted;
+    ctx.fillText(morphW > 0.5 ? 'wᵢ → bank' : 'bank → keys', RAIL_L.x, 174);
+    ctx.restore();
+
+    // Subtle baseline ticks along top of tokens
+    for (let i = 0; i < TOKENS.length; i++) {
+      const arc = ARCS[i];
+      const delay = [0.42, 0.22, 0.12, 0.04, 0.0][i]; // outward wave from bank
+      const drawP = easeOutCubic(clamp((scanBase - delay) / 0.58, 0, 1));
+      const wt = WEIGHTS[i];
+      const isBoat = i === 1;
+      const isHit = i === 2;
+
+      // Baseline faint blueprint guide arc
+      ctx.save();
+      ctx.strokeStyle = 'rgba(182, 206, 245, 0.075)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([4, 6]);
+      drawPartialCubic(arc.p0, arc.p1, arc.p2, arc.p3, 1);
+      ctx.restore();
+
+      if (drawP <= 0.001) continue;
+
+      // Thickness smoothly shifts from uniform scan line to weight-encoded conduit
+      const scanThick = 2.2;
+      const weightThick = 1.6 + wt * 14.5; // boat=10.3px, hit=4.8px, bank=2.8px, the/The=2.3px
+      const thick = lerp(scanThick, weightThick, morphW);
+
+      const arcColor = morphW > 0.05
+        ? (isBoat ? C.pistachio : (isHit ? C.pistMid : C.lilac))
+        : C.lilac;
+      const baseAlpha = morphW > 0.05
+        ? lerp(0.55, isBoat ? 0.96 : (isHit ? 0.80 : 0.34 + wt * 1.4), morphW)
+        : 0.58;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      // Halo glow for prominent weights
+      if (morphW > 0.1 && (isBoat || isHit)) {
+        ctx.strokeStyle = hexToRgba(arcColor, (isBoat ? 0.30 : 0.18) * morphW);
+        ctx.lineWidth = thick + 10;
+        drawPartialCubic(arc.p0, arc.p1, arc.p2, arc.p3, drawP);
+      }
+      ctx.strokeStyle = hexToRgba(arcColor, baseAlpha);
+      ctx.lineWidth = thick;
+      drawPartialCubic(arc.p0, arc.p1, arc.p2, arc.p3, drawP);
+
+      // Highlighted thin core spine on boat arc
+      if (morphW > 0.25 && isBoat) {
+        ctx.strokeStyle = hexToRgba(C.pistBright, 0.72 * morphW);
+        ctx.lineWidth = 2.2;
+        drawPartialCubic(arc.p0, arc.p1, arc.p2, arc.p3, drawP);
+      }
+      ctx.restore();
+
+      // Travelling signal pulse along arc
+      if (drawP > 0.12 && drawP < 0.99) {
+        const pt = cubicPt(arc.p0, arc.p1, arc.p2, arc.p3, drawP);
+        drawPulseDiamond(pt.x, pt.y, 6, C.lilacBright, 0.95);
+      } else if (morphW > 0.4 && flowPhase > 0) {
+        // Packets carry value signal from source token back to "bank" (u: 1 -> 0)
+        const count = isBoat ? 3 : (isHit ? 2 : 1);
+        const speed = isBoat ? 0.62 : (isHit ? 0.50 : 0.34);
+        for (let k = 0; k < count; k++) {
+          const u = 1 - ((t * speed + k / count + i * 0.17) % 1);
+          const pt = cubicPt(arc.p0, arc.p1, arc.p2, arc.p3, u);
+          const pAlpha = (isBoat ? 0.95 : (isHit ? 0.75 : 0.38)) * clamp(flowPhase * 3, 0, 1);
+          drawPulseDiamond(pt.x, pt.y, isBoat ? 6.5 : 4.2, isBoat ? C.pistBright : arcColor, pAlpha);
+        }
+      }
+
+      // Weight badge pill near arc apex (appears smoothly with morphW)
+      if (morphW > 0.15 && (i === 0 || i === 1 || i === 2 || i === 4)) {
+        const badgeA = easeOutCubic(span(morphW, 0.15, 0.9));
+        const pct = `${WEIGHTS[i].toFixed(2)}`;
+        const lx = i === 0 ? 520 : (i === 1 ? 824 : (i === 2 ? 1200 : arc.labelPos.x));
+        const ly = i === 0 ? 129 : (i === 1 ? 136 : (i === 2 ? 170 : arc.labelPos.y + 4));
+        const bw = isBoat ? 98 : 66;
+        const bh = isBoat ? 28 : 24;
+        ctx.save();
+        ctx.globalAlpha = badgeA;
+        drawPlate(lx - bw / 2, ly - bh / 2, bw, bh, {
+          fill: isBoat ? '#122921' : '#0a1426',
+          stroke: isBoat ? C.pistachio : hexToRgba(arcColor, 0.80),
+          lineWidth: isBoat ? 2 : 1.4,
+          cut: 5,
+          glow: isBoat ? hexToRgba(C.pistachio, 0.35) : null,
+          glowBlur: 10,
+        });
+        ctx.font = `700 ${isBoat ? 19 : 17}px ${FONT_MONO}`;
+        ctx.fillStyle = isBoat ? C.pistBright : C.white;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isBoat ? `${pct} ★` : pct, lx, ly + 1);
+        ctx.restore();
+      }
+
+      // Small arrow landing on bank top during morph/flow
+      if (morphW > 0.35 && !arc.isSelf && isBoat) {
+        const tip = cubicPt(arc.p0, arc.p1, arc.p2, arc.p3, 0.02);
+        const tan = cubicTan(arc.p0, arc.p1, arc.p2, arc.p3, 0.02);
+        drawArrowHead(tip.x, tip.y, Math.atan2(-tan.y, -tan.x), 12, C.pistachio, morphW);
+      }
+    }
+
+    // Subtle masked badge for "the" (index 3) tucked cleanly so arc never slices digits
+    if (morphW > 0.25) {
+      const a = easeOutCubic(span(morphW, 0.25, 0.95));
+      const lx = 1440;
+      const ly = 186;
+      ctx.save();
+      ctx.globalAlpha = a * 0.95;
+      drawPlate(lx - 30, ly - 12, 60, 24, {
+        fill: '#0a1426',
+        stroke: 'rgba(199, 166, 255, 0.48)',
+        lineWidth: 1.2,
+        cut: 4,
+      });
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteSoft;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('0.05', lx, ly + 1);
+      ctx.restore();
+    }
+  }
+
+  function drawTokens(t) {
+    const focusLock = easeOutCubic(span(t, 0.45, 1.15));
+    const boatWin = easeOutCubic(span(t, 4.3, 5.2));
+    const boatWeightGlow = easeOutCubic(span(t, 7.8, 8.8));
+    const finalEcho = easeOutCubic(span(t, 12.6, 13.6));
+
+    // Left rail label
+    drawLeftRailBadge(
+      Y.tokTop + Y.tokH / 2,
+      'IN', 'TOKENS', '5 words',
+      C.white,
+      stageGlow(t, 0) * 0.65,
+      1.0
+    );
+
+    // Right rail focus note
+    const rAlpha = lerp(0.35, 1, focusLock);
+    ctx.save();
+    ctx.globalAlpha = rAlpha;
+    ctx.font = `600 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilac;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FOCUS:', RAIL_R.x + 2, Y.tokTop + 26);
+    ctx.font = `700 22px ${FONT_SANS}`;
+    ctx.fillStyle = finalEcho > 0.4 ? C.pistachio : C.white;
+    ctx.fillText(finalEcho > 0.4 ? 'shore ✓' : '"bank"', RAIL_R.x + 2, Y.tokTop + 56);
+    ctx.restore();
+
+    for (let i = 0; i < TOKENS.length; i++) {
+      const tok = TOKENS[i];
+      const cx = COL_CX[i];
+      const x = cx - COL_W / 2;
+      const y = Y.tokTop;
+      const isFocus = i === FOCUS_IDX;
+      const isBoat = i === 1;
+      const isHit = i === 2;
+
+      const enter = easeOutCubic(span(t, i * 0.06, i * 0.06 + 0.35));
+      const yOff = (1 - enter) * 6;
+      const wt = WEIGHTS[i];
+
+      let fill = C.panelLift;
+      let stroke = C.lineMid;
+      let lw = 1.6;
+      let glow = null;
+      let brackets = false;
+      let brkColor = C.lilac;
+
+      if (isFocus) {
+        fill = finalEcho > 0.35 ? '#162c2b' : C.panelFocus;
+        stroke = finalEcho > 0.35 ? C.pistachio : (focusLock > 0.1 ? C.lilac : C.lineMid);
+        lw = lerp(1.6, 2.8, focusLock);
+        glow = finalEcho > 0.35
+          ? hexToRgba(C.pistachio, 0.38)
+          : hexToRgba(C.lilac, 0.34 * focusLock);
+        brackets = focusLock > 0.3;
+        brkColor = finalEcho > 0.35 ? C.pistachio : C.lilacBright;
+      } else if (isBoat && (boatWin > 0.05 || boatWeightGlow > 0.05)) {
+        const g = Math.max(boatWin * 0.55, boatWeightGlow);
+        fill = '#162b26';
+        stroke = hexToRgba(C.pistachio, lerp(0.36, 0.96, g));
+        lw = lerp(1.6, 2.8, g);
+        glow = hexToRgba(C.pistachio, 0.34 * g);
+        brackets = boatWeightGlow > 0.4;
+        brkColor = C.pistachio;
+      } else if (isHit && boatWeightGlow > 0.05) {
+        stroke = hexToRgba(C.pistMid, lerp(0.36, 0.80, boatWeightGlow));
+        lw = lerp(1.6, 2.2, boatWeightGlow);
+      } else if (boatWeightGlow > 0.1 && wt < 0.06) {
+        stroke = hexToRgba(C.whiteMuted, 0.24);
+      }
+
+      drawPlate(x, y + yOff, COL_W, Y.tokH, {
+        fill, stroke, lineWidth: lw, cut: 8, brackets, bracketColor: brkColor, glow, glowBlur: 20,
+      });
+
+      // Top index + role
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`#${i + 1}`, x + 12, y + yOff + 8);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isFocus
+        ? (finalEcho > 0.35 ? C.pistachio : C.lilac)
+        : (isBoat && boatWeightGlow > 0.25 ? C.pistachio : C.whiteMuted);
+      ctx.fillText(isFocus && finalEcho > 0.45 ? 'SHORE ✓' : tok.role, x + COL_W - 12, y + yOff + 8);
+
+      // Word
+      ctx.font = `700 44px ${FONT_SANS}`;
+      ctx.fillStyle = C.white;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tok.word, cx, y + yOff + 54);
+    }
+  }
+
+  function drawQKLayer(t) {
+    const kRev = easeOutCubic(span(t, 1.15, 1.95));
+    const qRev = easeOutCubic(span(t, 1.65, 2.50));
+    const scanGlow = stageGlow(t, 1);
+
+    // Stage 01 left rail badge
+    drawLeftRailBadge(
+      Y.kTop + Y.kH / 2,
+      '01', 'KEYS Kᵢ', '4-dim vec',
+      C.lilac,
+      stageGlow(t, 0) * 0.9,
+      Math.max(0.25, kRev)
+    );
+
+    // K_i cards directly under tokens
+    for (let i = 0; i < TOKENS.length; i++) {
+      const tok = TOKENS[i];
+      const cx = COL_CX[i];
+      const x = cx - COL_W / 2;
+      const colRev = easeOutCubic(span(t, 1.10 + i * 0.09, 1.55 + i * 0.09));
+      const isBoat = i === 1;
+      const highlight = isBoat && span(t, 3.6, 5.2) > 0 && span(t, 5.8, 6.4) < 1;
+
+      // Vertical connector stem from token card down into K card
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(C.whiteSoft, lerp(0.14, 0.48, colRev));
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx, Y.tokTop + Y.tokH);
+      ctx.lineTo(cx, Y.kTop);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = lerp(0.18, 1.0, colRev);
+      drawPlate(x, Y.kTop, COL_W, Y.kH, {
+        fill: highlight ? '#162834' : C.panel,
+        stroke: highlight ? C.pistLine : (colRev > 0.3 ? C.lineSubtle : C.lineFaint),
+        lineWidth: highlight ? 2 : 1.4,
+        cut: 6,
+      });
+
+      // Tiny label
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`K${i + 1}`, x + 12, Y.kTop + 18);
+
+      // 4 mini numeric cells centered symmetrically (aligned vertically with Score cards below!)
+      const cellW = 48;
+      const cellGap = 6;
+      const startX = x + 19;
+      for (let d = 0; d < 4; d++) {
+        const val = tok.k[d];
+        const cellX = startX + d * (cellW + cellGap);
+        const match = Q_BANK[d] > 0 && val > 0;
+        ctx.fillStyle = match && colRev > 0.6
+          ? (isBoat ? 'rgba(191, 232, 162, 0.16)' : 'rgba(199, 166, 255, 0.11)')
+          : 'rgba(255,255,255,0.035)';
+        ctx.fillRect(cellX, Y.kTop + 30, cellW, 28);
+        ctx.strokeStyle = match && colRev > 0.6
+          ? (isBoat ? C.pistLine : 'rgba(199, 166, 255, 0.32)')
+          : 'rgba(195, 212, 240, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cellX, Y.kTop + 30, cellW, 28);
+
+        ctx.font = `700 20px ${FONT_MONO}`;
+        ctx.fillStyle = val === 0 ? C.whiteDim : (isBoat && match ? C.pistBright : C.white);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(val), cellX + cellW / 2, Y.kTop + 45);
+      }
+
+      // Dimension bracket header over K card cells on col 0
+      if (i === 0) {
+        ctx.font = `500 17px ${FONT_MONO}`;
+        ctx.fillStyle = C.whiteDim;
+        ctx.textAlign = 'right';
+        ctx.fillText('d=1..4', x + COL_W - 19, Y.kTop + 18);
+      }
+      ctx.restore();
+    }
+
+    // Horizontal Lilac Q_bank Bus (routed cleanly outside right of K5 from "bank" token!)
+    const busXRight = COL_CX[FOCUS_IDX] + COL_W / 2 + 12; // 1746
+    const busXLeft = COL_CX[0]; // 354
+    const busY = Y.qBusY;
+
+    // Ghost blueprint bus always softly visible
+    ctx.save();
+    ctx.strokeStyle = 'rgba(199, 166, 255, 0.15)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(COL_CX[FOCUS_IDX] + COL_W / 2, Y.tokTop + Y.tokH - 18);
+    ctx.lineTo(busXRight, Y.tokTop + Y.tokH - 18);
+    ctx.lineTo(busXRight, busY);
+    ctx.lineTo(busXLeft, busY);
+    ctx.stroke();
+
+    // Animated lilac Q_bank bus trace
+    if (qRev > 0.001) {
+      const seg1 = clamp(qRev / 0.22, 0, 1); // exits bank card down to busY
+      const seg2 = clamp((qRev - 0.22) / 0.78, 0, 1); // shoots left across all 5 tokens
+      const e2 = easeInOutCubic(seg2);
+
+      ctx.strokeStyle = C.lilac;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = hexToRgba(C.lilac, 0.55);
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      // Segment 1: bank right edge -> down to busY
+      const downX = busXRight;
+      const startY = Y.tokTop + Y.tokH - 18;
+      ctx.moveTo(COL_CX[FOCUS_IDX] + COL_W / 2, startY);
+      ctx.lineTo(downX, startY);
+      ctx.lineTo(downX, lerp(startY, busY, seg1));
+      if (seg2 > 0) {
+        const curX = lerp(busXRight, busXLeft, e2);
+        ctx.lineTo(curX, busY);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Leading query pulse while sweeping left
+      if (seg2 > 0 && seg2 < 0.99) {
+        const curX = lerp(busXRight, busXLeft, e2);
+        drawPulseDiamond(curX, busY, 7.5, C.lilacBright, 1);
+      }
+    }
+
+    // Left rail label for Q_bank bus
+    ctx.globalAlpha = lerp(0.32, 1.0, Math.max(qRev, scanGlow));
+    drawPlate(RAIL_L.x, busY - 19, RAIL_L.w, 38, {
+      fill: qRev > 0.2 ? 'rgba(199, 166, 255, 0.16)' : 'rgba(15, 28, 53, 0.65)',
+      stroke: qRev > 0.2 ? C.lilac : C.lilacLine,
+      lineWidth: qRev > 0.2 ? 2 : 1.3,
+      cut: 5,
+    });
+    ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilacBright;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Q = [2,1,0,1]', RAIL_L.x + RAIL_L.w / 2, busY + 1);
+    ctx.restore();
+
+    // Right rail anchor label confirming Q_bank originates from "bank"
+    ctx.save();
+    ctx.globalAlpha = lerp(0.28, 0.98, qRev);
+    drawPlate(RAIL_R.x + 6, Y.kTop + 6, 108, 56, {
+      fill: 'rgba(199, 166, 255, 0.10)',
+      stroke: qRev > 0.3 ? C.lilacLine : C.lineSubtle,
+      lineWidth: 1.2,
+      cut: 5,
+    });
+    ctx.font = `700 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilacBright;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Q_bank', RAIL_R.x + 60, Y.kTop + 23);
+    ctx.font = `600 16px ${FONT_MONO}`;
+    ctx.fillStyle = C.whiteSoft;
+    ctx.fillText('[2,1,0,1]', RAIL_R.x + 60, Y.kTop + 45);
+    ctx.restore();
+
+    // Vertical tap nodes descending from Q_bank bus into Step 02 score cards
+    for (let i = 0; i < TOKENS.length; i++) {
+      const cx = COL_CX[i];
+      const tapRev = easeOutCubic(span(t, 2.75 + (4 - i) * 0.12, 3.25 + (4 - i) * 0.12));
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(C.lilac, lerp(0.14, 0.85, tapRev));
+      ctx.lineWidth = lerp(1.5, 2.5, tapRev);
+      ctx.beginPath();
+      ctx.moveTo(cx, busY);
+      ctx.lineTo(cx, Y.scoreTop);
+      ctx.stroke();
+
+      // Tiny junction node dot on bus
+      ctx.fillStyle = tapRev > 0.2 ? C.lilacBright : C.whiteDim;
+      ctx.beginPath();
+      ctx.arc(cx, busY, tapRev > 0.2 ? 5.2 : 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Also drop K_i connector right beside Q tap (offset +56px)
+      ctx.strokeStyle = hexToRgba(C.whiteSoft, lerp(0.12, 0.45, kRev));
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + 56, Y.kTop + Y.kH);
+      ctx.lineTo(cx + 56, Y.scoreTop);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Small junction labels on column 0 gap
+    if (qRev > 0.45) {
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic(span(qRev, 0.45, 1)) * 0.85;
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.lilac;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Q', COL_CX[0] - 10, busY + 19);
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.fillText('K', COL_CX[0] + 64, busY + 19);
+      ctx.restore();
+    }
+  }
+
+  function drawScoreLayer(t) {
+    const rev = easeOutCubic(span(t, 2.8, 3.6));
+    const scaleProg = easeInOutCubic(span(t, 4.9, 5.75));
+    const winGlow = easeOutCubic(span(t, 4.0, 4.8));
+
+    drawLeftRailBadge(
+      Y.scoreTop + Y.scoreH / 2,
+      '02', 'Q · Kᵢ', '÷ √4 = ÷2',
+      C.lilac,
+      stageGlow(t, 1),
+      Math.max(0.20, rev)
+    );
+
+    // Right rail scale reminder
+    ctx.save();
+    ctx.globalAlpha = lerp(0.25, 1, scaleProg);
+    ctx.font = `700 20px ${FONT_MONO}`;
+    ctx.fillStyle = scaleProg > 0.4 ? C.lilacBright : C.whiteMuted;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('÷ √dₖ', RAIL_R.x + 8, Y.scoreTop + 36);
+    ctx.font = `600 22px ${FONT_MONO}`;
+    ctx.fillStyle = C.white;
+    ctx.fillText('= ÷ 2', RAIL_R.x + 8, Y.scoreTop + 66);
+    ctx.restore();
+
+    for (let i = 0; i < TOKENS.length; i++) {
+      const cx = COL_CX[i];
+      const x = cx - COL_W / 2;
+      const y = Y.scoreTop;
+      const isBoat = i === 1;
+      const isHit = i === 2;
+      const cardRev = easeOutCubic(span(t, 2.95 + (4 - i) * 0.14, 3.55 + (4 - i) * 0.14));
+      const dotVal = DOTS[i];
+      const scaledVal = SCALED[i];
+      const shownVal = lerp(dotVal, scaledVal, scaleProg);
+
+      ctx.save();
+      ctx.globalAlpha = lerp(0.18, 1.0, cardRev);
+      drawPlate(x, y, COL_W, Y.scoreH, {
+        fill: isBoat && winGlow > 0.15 ? '#152930' : C.panel,
+        stroke: isBoat && winGlow > 0.15
+          ? hexToRgba(C.pistachio, lerp(0.28, 0.86, winGlow))
+          : (cardRev > 0.3 ? C.lineSubtle : C.lineFaint),
+        lineWidth: isBoat && winGlow > 0.3 ? 2.4 : 1.4,
+        cut: 7,
+        glow: isBoat && winGlow > 0.3 && stageGlow(t, 1) > 0.1 ? hexToRgba(C.pistachio, 0.28) : null,
+      });
+
+      // Row 1: element-wise products (q_j * k_j) so math is checkable at a glance!
+      const cellW = 48;
+      const cellGap = 6;
+      const sx = x + 19;
+      for (let d = 0; d < 4; d++) {
+        const pv = PRODS[i][d];
+        const px = sx + d * (cellW + cellGap);
+        const lit = span(t, 3.35 + d * 0.12 + (4 - i) * 0.08, 3.65 + d * 0.12 + (4 - i) * 0.08);
+        ctx.fillStyle = pv > 0
+          ? hexToRgba(isBoat ? C.pistachio : C.lilac, 0.10 + 0.16 * lit)
+          : 'rgba(255,255,255,0.025)';
+        ctx.fillRect(px, y + 10, cellW, 24);
+        ctx.font = `600 17px ${FONT_MONO}`;
+        ctx.fillStyle = pv === 0 ? C.whiteDim : (isBoat ? C.pistBright : C.whiteSoft);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d < 3 ? `${pv}+` : `${pv}`, px + cellW / 2, y + 23);
+      }
+
+      // Row 2: dot product -> scaled score
+      ctx.font = `600 18px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(scaleProg > 0.35 ? `${dotVal}÷2 =` : 'dot =', x + 16, y + 58);
+
+      ctx.font = `700 30px ${FONT_MONO}`;
+      ctx.fillStyle = isBoat ? C.pistBright : (isHit ? C.white : C.whiteSoft);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const numStr = scaleProg > 0.02 ? shownVal.toFixed(1) : String(dotVal);
+      ctx.fillText(numStr, x + COL_W - 16, y + 57);
+
+      // Row 3: scaled score gauge bar (0..6 max before scale, 0..3 max after)
+      const barX = x + 16;
+      const barY = y + 80;
+      const barW = COL_W - 32;
+      const barH = 10;
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillRect(barX, barY, barW, barH);
+      const frac = clamp(dotVal / 6, 0, 1) * cardRev;
+      ctx.fillStyle = isBoat ? C.pistachio : (isHit ? C.pistMid : C.lilac);
+      ctx.fillRect(barX, barY, barW * frac, barH);
+
+      // Half-scale divider tick when ÷2 runs
+      if (scaleProg > 0.05) {
+        ctx.fillStyle = C.white;
+        ctx.globalAlpha = scaleProg * 0.7;
+        ctx.fillRect(barX + barW * 0.5, barY - 2, 1.5, barH + 4);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSoftmaxLayer(t) {
+    const railRev = easeOutCubic(span(t, 5.95, 6.85));
+    const barRev = easeOutCubic(span(t, 6.85, 8.25));
+    const sumCheck = easeOutCubic(span(t, 8.15, 8.85));
+
+    drawLeftRailBadge(
+      Y.softTop + Y.softH / 2,
+      '03', 'SOFTMAX', 'eˢ / Σeˢ',
+      C.lilacBright,
+      stageGlow(t, 2),
+      Math.max(0.20, railRev)
+    );
+
+    // Horizontal normalization tie-rail linking all 5 scores together
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(C.lilac, lerp(0.12, 0.72, railRev));
+    ctx.lineWidth = lerp(1.5, 2.5, railRev);
+    ctx.beginPath();
+    ctx.moveTo(COL_CX[0], Y.softRailY);
+    ctx.lineTo(COL_CX[4], Y.softRailY);
+    ctx.stroke();
+
+    for (let i = 0; i < TOKENS.length; i++) {
+      const cx = COL_CX[i];
+      ctx.beginPath();
+      ctx.moveTo(cx, Y.scoreTop + Y.scoreH);
+      ctx.lineTo(cx, Y.softTop);
+      ctx.stroke();
+      ctx.fillStyle = railRev > 0.25 ? C.lilacBright : C.whiteDim;
+      ctx.beginPath();
+      ctx.arc(cx, Y.softRailY, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pulse bouncing along tie-rail during normalization calculation
+    if (t >= 6.0 && t <= 7.25) {
+      const u = easeInOutCubic(span(t, 6.05, 7.15));
+      const px = lerp(COL_CX[0], COL_CX[4], u);
+      drawPulseDiamond(px, Y.softRailY, 7, C.lilacBright, 0.95);
+    }
+    ctx.restore();
+
+    // Right rail sum = 1.00 verification box
+    ctx.save();
+    ctx.globalAlpha = lerp(0.24, 1.0, Math.max(railRev * 0.6, sumCheck));
+    drawPlate(RAIL_R.x, Y.softTop + 14, RAIL_R.w - 2, 66, {
+      fill: sumCheck > 0.4 ? 'rgba(191, 232, 162, 0.14)' : C.panel,
+      stroke: sumCheck > 0.4 ? C.pistachio : C.lineSubtle,
+      lineWidth: sumCheck > 0.4 ? 2 : 1.4,
+      cut: 6,
+      glow: sumCheck > 0.5 ? hexToRgba(C.pistachio, 0.3) : null,
+    });
+    ctx.font = `600 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.whiteSoft;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Σ wᵢ =', RAIL_R.x + (RAIL_R.w - 2) / 2, Y.softTop + 34);
+    ctx.font = `700 24px ${FONT_MONO}`;
+    ctx.fillStyle = sumCheck > 0.4 ? C.pistBright : C.white;
+    const sumVal = WEIGHTS.reduce((a, b) => a + b, 0) * Math.min(1, barRev * 1.02);
+    ctx.fillText(sumCheck > 0.4 ? '1.00 ✓' : sumVal.toFixed(2), RAIL_R.x + (RAIL_R.w - 2) / 2, Y.softTop + 60);
+    ctx.restore();
+
+    // 5 Softmax weight cards
+    for (let i = 0; i < TOKENS.length; i++) {
+      const cx = COL_CX[i];
+      const x = cx - COL_W / 2;
+      const y = Y.softTop;
+      const wt = WEIGHTS[i];
+      const isBoat = i === 1;
+      const isHit = i === 2;
+      const shownW = wt * barRev;
+      const color = isBoat ? C.pistachio : (isHit ? C.pistMid : C.lilac);
+
+      ctx.save();
+      ctx.globalAlpha = lerp(0.18, 1.0, Math.max(railRev * 0.7, barRev));
+      drawPlate(x, y, COL_W, Y.softH, {
+        fill: isBoat && barRev > 0.2 ? '#152d26' : C.panel,
+        stroke: isBoat && barRev > 0.2
+          ? C.pistachio
+          : (isHit && barRev > 0.2 ? C.pistLine : (railRev > 0.3 ? C.lineSubtle : C.lineFaint)),
+        lineWidth: isBoat && barRev > 0.2 ? 2.6 : 1.4,
+        cut: 7,
+        glow: isBoat && barRev > 0.5 ? hexToRgba(C.pistachio, 0.32) : null,
+      });
+
+      // Weight readout (weight decimal + percent)
+      ctx.font = `600 18px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`w${i + 1}`, x + 15, y + 25);
+
+      ctx.font = `700 32px ${FONT_MONO}`;
+      ctx.fillStyle = isBoat ? C.pistBright : (isHit ? C.white : C.whiteSoft);
+      ctx.textAlign = 'center';
+      ctx.fillText(shownW.toFixed(2), cx + 10, y + 30);
+
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = isBoat ? C.pistachio : C.whiteMuted;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${Math.round(shownW * 100)}%`, x + COL_W - 14, y + 25);
+
+      // Weight horizontal proportional bar (0..1.00 full scale = barW)
+      const barX = x + 16;
+      const barY = y + 60;
+      const barW = COL_W - 32;
+      const barH = 20;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(barX, barY, barW, barH);
+      // subtle 25/50/75 tick marks
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      for (const q of [0.25, 0.5, 0.75]) {
+        ctx.fillRect(barX + barW * q, barY, 1, barH);
+      }
+
+      const fillW = barW * shownW;
+      ctx.fillStyle = color;
+      ctx.fillRect(barX, barY, fillW, barH);
+      if (isBoat && barRev > 0.3) {
+        ctx.fillStyle = C.pistBright;
+        ctx.fillRect(barX, barY, fillW, 3);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawValueLayer(t) {
+    const vRev = easeOutCubic(span(t, 8.9, 9.55));
+    const scaleDown = easeInOutCubic(span(t, 9.55, 10.35));
+    const flowOut = easeInOutCubic(span(t, 10.25, 11.45));
+
+    drawLeftRailBadge(
+      Y.valTop + Y.valH / 2,
+      '04', 'VALUES Vᵢ', 'wᵢ · Vᵢ',
+      C.pistachio,
+      stageGlow(t, 3),
+      Math.max(0.20, vRev)
+    );
+
+    // Legend in right rail for the 4 semantic bars
+    ctx.save();
+    ctx.globalAlpha = lerp(0.28, 1.0, vRev);
+    for (let d = 0; d < 4; d++) {
+      const vl = V_LABELS[d];
+      const ly = Y.valTop + 16 + d * 24;
+      ctx.fillStyle = vl.hatch ? moneyHatch : vl.color;
+      ctx.fillRect(RAIL_R.x + 2, ly - 7, 13, 13);
+      ctx.strokeStyle = 'rgba(244,247,252,0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(RAIL_R.x + 2, ly - 7, 13, 13);
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteSoft;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(vl.name, RAIL_R.x + 22, ly + 1);
+    }
+    ctx.restore();
+
+    // Helper: crisp filled tapered Bézier Sankey ribbon (zero stroke bulge, zero overlaps!)
+    function drawSankeyRibbon(srcCx, srcW, srcY, dstCx, dstW, dstY, frac, color, alpha, isHero) {
+      const steps = 28;
+      const yMidA = lerp(srcY, dstY, 0.56);
+      const yMidB = lerp(srcY, dstY, 0.44);
+      const lp0 = { x: srcCx - srcW / 2, y: srcY };
+      const lp1 = { x: srcCx - srcW / 2, y: yMidA };
+      const lp2 = { x: dstCx - dstW / 2, y: yMidB };
+      const lp3 = { x: dstCx - dstW / 2, y: dstY };
+      const rp0 = { x: srcCx + srcW / 2, y: srcY };
+      const rp1 = { x: srcCx + srcW / 2, y: yMidA };
+      const rp2 = { x: dstCx + dstW / 2, y: yMidB };
+      const rp3 = { x: dstCx + dstW / 2, y: dstY };
+
+      const n = Math.max(2, Math.ceil(steps * frac));
+      ctx.beginPath();
+      for (let s = 0; s <= n; s++) {
+        const u = (s / n) * frac;
+        const p = cubicPt(lp0, lp1, lp2, lp3, u);
+        if (s === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      }
+      for (let s = n; s >= 0; s--) {
+        const u = (s / n) * frac;
+        const p = cubicPt(rp0, rp1, rp2, rp3, u);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(0, srcY, 0, dstY);
+      grad.addColorStop(0, hexToRgba(color, alpha * 0.52));
+      grad.addColorStop(1, hexToRgba(color, alpha * 0.96));
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Subtle architectural edge hairlines
+      ctx.strokeStyle = hexToRgba(isHero ? C.pistBright : color, alpha * 0.55);
+      ctx.lineWidth = isHero ? 1.4 : 0.9;
+      ctx.stroke();
+    }
+
+    // Converging Sankey Ribbons rendered BEFORE value cards so ports seat cleanly behind borders!
+    const topWidths = [16, 132, 54, 16, 26]; // clean socket widths fitting inside 248px cards
+    for (let i = 0; i < TOKENS.length; i++) {
+      const seg = MIX_SEGS[i];
+      const isBoat = i === 1;
+      const isHit = i === 2;
+      const srcX = COL_CX[i];
+      const srcY = Y.valTop + Y.valH;
+      const dstX = seg.cx;
+      const dstY = MIX_BAR.y;
+      const srcW = topWidths[i];
+      const dstW = Math.max(4, seg.w - 2);
+
+      // Subtle blueprint guide ribbon (always present)
+      ctx.save();
+      drawSankeyRibbon(srcX, srcW, srcY, dstX, dstW, dstY, 1, '#9fb6dc', 0.08, false);
+      ctx.restore();
+
+      if (flowOut <= 0.001) continue;
+
+      ctx.save();
+      drawSankeyRibbon(srcX, srcW, srcY, dstX, dstW, dstY, flowOut, seg.color, isBoat ? 0.72 : (isHit ? 0.58 : 0.36), isBoat);
+      ctx.restore();
+
+      // Clean center spine & travelling flow diamonds
+      const p0 = { x: srcX, y: srcY };
+      const p1 = { x: srcX, y: lerp(srcY, dstY, 0.56) };
+      const p2 = { x: dstX, y: lerp(srcY, dstY, 0.44) };
+      const p3 = { x: dstX, y: dstY };
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(C.white, isBoat ? 0.48 : 0.20);
+      ctx.lineWidth = isBoat ? 1.6 : 1.0;
+      drawPartialCubic(p0, p1, p2, p3, flowOut);
+      ctx.restore();
+
+      if (flowOut > 0.35 && t <= 14.95) {
+        const cnt = isBoat ? 3 : (isHit ? 2 : 1);
+        for (let k = 0; k < cnt; k++) {
+          const u = (t * (isBoat ? 0.78 : 0.55) + k / cnt + i * 0.19) % 1;
+          if (u > flowOut) continue;
+          const pt = cubicPt(p0, p1, p2, p3, u);
+          drawPulseDiamond(pt.x, pt.y, isBoat ? 5.2 : 3.4, isBoat ? C.pistBright : seg.color, 0.92);
+        }
+      }
+    }
+
+    for (let i = 0; i < TOKENS.length; i++) {
+      const tok = TOKENS[i];
+      const cx = COL_CX[i];
+      const x = cx - COL_W / 2;
+      const y = Y.valTop;
+      const wt = WEIGHTS[i];
+      const isBoat = i === 1;
+      const isHit = i === 2;
+
+      // Connector stem from Softmax down into Value card
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(isBoat ? C.pistachio : C.lilac, lerp(0.12, 0.72, vRev));
+      ctx.lineWidth = 1.4 + wt * 6 * vRev;
+      ctx.beginPath();
+      ctx.moveTo(cx, Y.softTop + Y.softH);
+      ctx.lineTo(cx, y);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = lerp(0.18, 1.0, vRev);
+      drawPlate(x, y, COL_W, Y.valH, {
+        fill: isBoat && vRev > 0.3 ? '#132722' : C.panel,
+        stroke: isBoat && vRev > 0.3
+          ? C.pistachio
+          : (isHit && vRev > 0.3 ? C.pistLine : (vRev > 0.3 ? C.lineSubtle : C.lineFaint)),
+        lineWidth: isBoat && vRev > 0.3 ? 2.2 : 1.4,
+        cut: 7,
+      });
+
+      // Header: V_i × w_i
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = C.whiteMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`V${i + 1}`, x + 12, y + 18);
+
+      ctx.font = `700 18px ${FONT_MONO}`;
+      ctx.fillStyle = isBoat ? C.pistBright : (isHit ? C.pistachio : C.whiteSoft);
+      ctx.textAlign = 'right';
+      ctx.fillText(`× ${wt.toFixed(2)}`, x + COL_W - 12, y + 18);
+
+      // 4 vertical bars showing raw V_i (ghost outline) vs weighted w_i * V_i (solid fill!)
+      const bW = 38;
+      const bGap = 16;
+      const bStartX = x + 24;
+      const bTop = y + 32;
+      const bMaxH = 48;
+      const bBase = bTop + bMaxH;
+
+      for (let d = 0; d < 4; d++) {
+        const raw = tok.v[d];
+        const weighted = raw * wt;
+        const shown = lerp(raw, weighted, scaleDown);
+        const bx = bStartX + d * (bW + bGap);
+        const vl = V_LABELS[d];
+
+        // Track
+        ctx.fillStyle = 'rgba(255,255,255,0.035)';
+        ctx.fillRect(bx, bTop, bW, bMaxH);
+
+        // Raw ghost outline
+        if (raw > 0.001) {
+          const rh = bMaxH * raw;
+          ctx.strokeStyle = 'rgba(220, 232, 250, 0.30)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 2]);
+          ctx.strokeRect(bx + 1, bBase - rh, bW - 2, rh);
+          ctx.setLineDash([]);
+        }
+
+        // Solid scaled contribution bar
+        if (shown > 0.001) {
+          const sh = Math.max(2, bMaxH * shown);
+          ctx.fillStyle = vl.hatch ? moneyHatch : vl.color;
+          ctx.fillRect(bx + 1, bBase - sh, bW - 2, sh);
+        }
+
+        // Bottom letter key
+        ctx.font = `600 17px ${FONT_MONO}`;
+        ctx.fillStyle = raw > 0 ? C.whiteSoft : C.whiteDim;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(vl.key, bx + bW / 2, bBase + 15);
+      }
+
+      // Crisp bottom socket flange showing exact ribbon exit width
+      if (flowOut > 0.05) {
+        const pw = topWidths[i];
+        ctx.fillStyle = TOKENS[i].ribbon;
+        ctx.fillRect(cx - pw / 2, y + Y.valH - 2, pw, 3);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSemanticBars(x, y, w, values, ghostValues, progress, showDeltas, highlightFinal) {
+    const labelW = 86;
+    const valW = showDeltas ? 116 : 58;
+    const barX = x + labelW;
+    const barW = w - labelW - valW;
+    const rowH = 25;
+
+    for (let d = 0; d < 4; d++) {
+      const vl = V_LABELS[d];
+      const ry = y + d * rowH;
+      const v = ghostValues ? lerp(ghostValues[d], values[d], progress) : values[d];
+      const isWinner = highlightFinal && d === 0;
+      const isSuppressed = showDeltas && d === 2;
+
+      // Axis label
+      ctx.font = `600 17px ${FONT_MONO}`;
+      ctx.fillStyle = isWinner ? C.pistBright : (isSuppressed ? C.whiteSoft : C.whiteSoft);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(vl.name, x, ry + 10);
+
+      // Bar track
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(barX, ry + 3, barW, 14);
+
+      // Bar fill
+      const fw = Math.max(0, barW * clamp(v, 0, 1));
+      ctx.fillStyle = vl.hatch ? moneyHatch : vl.color;
+      ctx.fillRect(barX, ry + 3, fw, 14);
+      if (vl.hatch && fw > 0) {
+        ctx.strokeStyle = 'rgba(244,247,252,0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(barX, ry + 3, fw, 14);
+      }
+
+      // Faint old-position marker tick (for BEFORE -> AFTER comparison!)
+      if (ghostValues && Math.abs(ghostValues[d] - values[d]) > 0.02) {
+        const gx = barX + barW * ghostValues[d];
+        ctx.strokeStyle = 'rgba(244, 247, 252, 0.70)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(gx, ry + 0.5);
+        ctx.lineTo(gx, ry + 19.5);
+        ctx.stroke();
+      }
+
+      // Numeric readout (+ delta when showing AFTER)
+      ctx.font = `700 17px ${FONT_MONO}`;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isWinner ? C.pistBright : C.white;
+      if (showDeltas) {
+        const delta = values[d] - ghostValues[d];
+        const dSign = delta >= 0 ? '+' : '−';
+        ctx.fillText(`${v.toFixed(2)}`, barX + barW + 52, ry + 10);
+        ctx.font = `600 16px ${FONT_MONO}`;
+        ctx.fillStyle = d === 0 || d === 1 ? C.pistachio : (d === 2 ? C.lilacBright : C.whiteMuted);
+        ctx.fillText(`${dSign}${Math.abs(delta).toFixed(2)}`, barX + barW + valW, ry + 10);
+      } else {
+        ctx.fillText(v.toFixed(2), x + w, ry + 10);
+      }
+    }
+  }
+
+  function drawContextBays(t) {
+    // Bay A ("bank" alone) illuminates early during Beat 01 (0.7–1.8s) to frame the ambiguity problem!
+    const beforeRev = easeOutCubic(span(t, 0.65, 1.45));
+    const mixRev    = easeOutCubic(span(t, 10.4, 11.4));
+    const afterFlow = easeInOutCubic(span(t, 11.55, 12.15));
+    const afterMorph = easeInOutCubic(span(t, 11.85, 13.05));
+    const verdictRev = easeOutCubic(span(t, 12.75, 13.55));
+
+    // Subtle connector Bay A -> Bay B ("V_bank included")
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(C.lilac, lerp(0.18, 0.55, Math.max(beforeRev * 0.4, mixRev)));
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(BAYS.before.x + BAYS.before.w, BAYS.before.y + 84);
+    ctx.lineTo(BAYS.mix.x, BAYS.mix.y + 84);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawArrowHead(BAYS.mix.x, BAYS.mix.y + 84, 0, 10, C.lilac, lerp(0.2, 0.65, mixRev));
+    ctx.restore();
+
+    // Strong pistachio conduit Bay B -> Bay C ("Σ → AFTER")
+    ctx.save();
+    const x1 = BAYS.mix.x + BAYS.mix.w;
+    const x2 = BAYS.after.x;
+    const ay = BAYS.mix.y + 84;
+    ctx.strokeStyle = hexToRgba(C.pistachio, lerp(0.16, 0.95, afterFlow));
+    ctx.lineWidth = lerp(2.5, 5.5, afterFlow);
+    if (afterFlow > 0.25) {
+      ctx.shadowColor = hexToRgba(C.pistachio, 0.55);
+      ctx.shadowBlur = 14;
+    }
+    ctx.beginPath();
+    ctx.moveTo(x1, ay);
+    ctx.lineTo(lerp(x1, x2, afterFlow), ay);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (afterFlow > 0.08 && afterFlow < 0.98) {
+      drawPulseDiamond(lerp(x1, x2, afterFlow), ay, 8, C.pistBright, 1);
+    }
+    drawArrowHead(x2, ay, 0, 13, C.pistachio, lerp(0.2, 1.0, afterFlow));
+    ctx.font = `700 17px ${FONT_MONO}`;
+    ctx.fillStyle = hexToRgba(C.pistBright, lerp(0.2, 1.0, afterFlow));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('Z', (x1 + x2) / 2, ay - 9);
+    ctx.restore();
+
+    // ---------------------- BAY A: BEFORE ("bank" ALONE) ----------------------
+    const bA = BAYS.before;
+    ctx.save();
+    ctx.globalAlpha = lerp(0.25, 1.0, beforeRev);
+    drawPlate(bA.x, bA.y, bA.w, bA.h, {
+      fill: C.panel,
+      stroke: stageGlow(t, 0) > 0.2 ? C.lilac : C.lineSubtle,
+      lineWidth: stageGlow(t, 0) > 0.2 ? 2.2 : 1.6,
+      cut: 8,
+    });
+    ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilac;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BEFORE · "bank" ALONE (V₅)', bA.x + 18, bA.y + 20);
+
+    drawSemanticBars(bA.x + 18, bA.y + 38, bA.w - 36, Z_BEFORE, null, 1, false, false);
+
+    // Ambiguity verdict badge
+    drawPlate(bA.x + 18, bA.y + 138, bA.w - 36, 26, {
+      fill: 'rgba(199, 166, 255, 0.12)',
+      stroke: C.lilacLine,
+      lineWidth: 1.2,
+      cut: 4,
+    });
+    ctx.font = `700 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.lilacBright;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AMBIGUOUS:  water 0.50  =  money 0.50', bA.x + bA.w / 2, bA.y + 152);
+    ctx.restore();
+
+    // ---------------------- BAY B: MIXTURE (Σ w_i * V_i) ----------------------
+    const bB = BAYS.mix;
+    ctx.save();
+    ctx.globalAlpha = lerp(0.22, 1.0, Math.max(0.25, mixRev));
+    drawPlate(bB.x, bB.y, bB.w, bB.h, {
+      fill: mixRev > 0.3 ? '#122436' : C.panel,
+      stroke: stageGlow(t, 3) > 0.15 ? C.pistachio : (mixRev > 0.3 ? C.pistLine : C.lineSubtle),
+      lineWidth: stageGlow(t, 3) > 0.15 ? 2.4 : 1.6,
+      cut: 8,
+      glow: stageGlow(t, 3) > 0.2 ? hexToRgba(C.pistachio, 0.24) : null,
+    });
+
+    // Title row placed cleanly BELOW the stacked bar so Sankey ribbons plug straight into top!
+    ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillStyle = C.pistachio;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('05 · MIXTURE   Z_bank = Σ wᵢ · Vᵢ', bB.x + 22, bB.y + 72);
+
+    ctx.font = `600 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.whiteMuted;
+    ctx.textAlign = 'right';
+    ctx.fillText('1 head output', bB.x + bB.w - 22, bB.y + 72);
+
+    // 100% stacked composition bar (5 slices matching exact weights!)
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(MIX_BAR.x, MIX_BAR.y, MIX_BAR.w, MIX_BAR.h);
+
+    for (let i = 0; i < TOKENS.length; i++) {
+      const seg = MIX_SEGS[i];
+      const fillW = seg.w * mixRev;
+      ctx.fillStyle = seg.color;
+      ctx.fillRect(seg.x, MIX_BAR.y, Math.max(0, fillW - 1.5), MIX_BAR.h);
+      ctx.strokeStyle = C.bgNavy;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(seg.x, MIX_BAR.y, seg.w, MIX_BAR.h);
+
+      // Inside-segment labels only for wide slices so zero crowding
+      if (mixRev > 0.45 && i === 1) {
+        ctx.font = `700 20px ${FONT_MONO}`;
+        ctx.fillStyle = '#091512';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('boat · 60%', seg.cx, MIX_BAR.y + MIX_BAR.h / 2 + 1);
+      } else if (mixRev > 0.45 && i === 2) {
+        ctx.font = `700 18px ${FONT_MONO}`;
+        ctx.fillStyle = '#091512';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('hit · 22%', seg.cx, MIX_BAR.y + MIX_BAR.h / 2 + 1);
+      }
+    }
+
+    // Crisp single-line equation below title
+    ctx.font = `600 17px ${FONT_MONO}`;
+    ctx.fillStyle = C.whiteSoft;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('0.05·The  +  0.60·boat  +  0.22·hit  +  0.05·the  +  0.08·bank', bB.x + bB.w / 2, bB.y + 102);
+
+    // 4 summed component pill readouts
+    const pillW = 140;
+    const pillGap = 15;
+    const pStart = bB.x + 22;
+    for (let d = 0; d < 4; d++) {
+      const vl = V_LABELS[d];
+      const px = pStart + d * (pillW + pillGap);
+      drawPlate(px, bB.y + 126, pillW, 34, {
+        fill: 'rgba(255,255,255,0.035)',
+        stroke: d === 0 && mixRev > 0.4 ? C.pistLine : 'rgba(200,216,245,0.20)',
+        lineWidth: 1.2,
+        cut: 5,
+      });
+      ctx.fillStyle = vl.hatch ? moneyHatch : vl.color;
+      ctx.fillRect(px + 10, bB.y + 136, 12, 12);
+      ctx.font = `700 18px ${FONT_MONO}`;
+      ctx.fillStyle = d === 0 ? C.pistBright : C.white;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${vl.key} ${(Z_AFTER[d] * mixRev).toFixed(2)}`, px + 30, bB.y + 144);
+    }
+    ctx.restore();
+
+    // ---------------------- BAY C: AFTER ("bank" WITH CONTEXT) ----------------------
+    const bC = BAYS.after;
+    ctx.save();
+    ctx.globalAlpha = lerp(0.22, 1.0, Math.max(0.22, afterFlow));
+    const glowStrength = Math.max(stageGlow(t, 4) * 0.85, verdictRev * 0.75);
+    drawPlate(bC.x, bC.y, bC.w, bC.h, {
+      fill: verdictRev > 0.2 ? '#122922' : C.panel,
+      stroke: verdictRev > 0.15 ? C.pistachio : C.lineSubtle,
+      lineWidth: verdictRev > 0.15 ? 2.6 : 1.6,
+      cut: 8,
+      brackets: verdictRev > 0.45,
+      bracketColor: C.pistBright,
+      glow: glowStrength > 0.2 ? hexToRgba(C.pistachio, 0.34 * glowStrength) : null,
+      glowBlur: 22,
+    });
+    ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillStyle = C.pistBright;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AFTER · "bank" IN CONTEXT', bC.x + 18, bC.y + 20);
+
+    drawSemanticBars(bC.x + 18, bC.y + 38, bC.w - 36, Z_AFTER, Z_BEFORE, afterMorph, afterMorph > 0.25, verdictRev > 0.2);
+
+    // Final takeaway badge
+    const badgeFill = verdictRev > 0.3 ? 'rgba(191, 232, 162, 0.20)' : 'rgba(255,255,255,0.04)';
+    drawPlate(bC.x + 18, bC.y + 138, bC.w - 36, 26, {
+      fill: badgeFill,
+      stroke: verdictRev > 0.3 ? C.pistachio : C.lineSubtle,
+      lineWidth: verdictRev > 0.3 ? 1.8 : 1.2,
+      cut: 4,
+    });
+    ctx.font = `700 17px ${FONT_MONO}`;
+    ctx.fillStyle = verdictRev > 0.3 ? C.pistBright : C.whiteMuted;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      verdictRev > 0.25
+        ? 'CONTEXT RESOLVED  →  RIVERBANK (SHORE)'
+        : 'WAITING FOR MIXTURE  Z = Σ wᵢ · Vᵢ',
+      bC.x + bC.w / 2,
+      bC.y + 152
+    );
+    ctx.restore();
+  }
+
+  function drawFooterTimeline(t) {
+    const barX = 54;
+    const barW = 1520;
+    const barY = Y.footTop + 7;
+    const barH = 11;
+
+    // Background ruler line
+    ctx.fillStyle = 'rgba(182, 206, 245, 0.11)';
+    ctx.fillRect(barX, barY, barW, barH);
+
+    // Progress fill
+    const prog = clamp(t / DURATION, 0, 1);
+    const fillGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    fillGrad.addColorStop(0, C.lilac);
+    fillGrad.addColorStop(0.58, C.lilacBright);
+    fillGrad.addColorStop(0.66, C.pistachio);
+    fillGrad.addColorStop(1, C.pistBright);
+    ctx.fillStyle = fillGrad;
+    ctx.fillRect(barX, barY, barW * prog, barH);
+
+    // Chapter dividers & readable labels
+    for (let i = 0; i < PHASES.length; i++) {
+      const p = PHASES[i];
+      const x0 = barX + (p.start / DURATION) * barW;
+      const x1 = barX + (p.end / DURATION) * barW;
+      const active = t >= p.start && (i === PHASES.length - 1 ? t <= p.end : t < p.end);
+
+      ctx.strokeStyle = C.bgNavy;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, barY - 2);
+      ctx.lineTo(x0, barY + barH + 2);
+      ctx.stroke();
+
+      ctx.font = `${active ? 700 : 500} 17px ${FONT_MONO}`;
+      ctx.fillStyle = active ? C.white : C.whiteMuted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`${p.num} ${p.short}`, (x0 + x1) / 2, barY + barH + 7);
+    }
+
+    // Playhead marker
+    const px = barX + prog * barW;
+    ctx.fillStyle = C.white;
+    ctx.fillRect(px - 2, barY - 5, 4, barH + 10);
+
+    // Exact clock readout on right
+    ctx.font = `700 22px ${FONT_MONO}`;
+    ctx.fillStyle = C.white;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`t = ${t.toFixed(1).padStart(4, '0')}s / 15.0s`, 1866, barY + 9);
+  }
+
+  // =========================================================================
+  // FULL DETERMINISTIC FRAME RENDER
+  // =========================================================================
+  function render(rawSeconds) {
+    const t = clamp(Number.isFinite(rawSeconds) ? rawSeconds : 0, 0, DURATION);
+    setupCanvasResolution();
+
+    // 1. Pre-baked blueprint sheet
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+    // 2. Layers strictly in visual order (clean overlap hierarchy)
+    drawHeader(t);
+    drawOverheadArcs(t);
+    drawQKLayer(t);
+    drawScoreLayer(t);
+    drawSoftmaxLayer(t);
+    drawValueLayer(t);
+    drawTokens(t);       // Drawn crisp atop arc endpoints & stems
+    drawContextBays(t);
+    drawFooterTimeline(t);
+  }
+
+  // =========================================================================
+  // PLAYBACK CONTROLLER + DETERMINISTIC window.seek(seconds)
+  // =========================================================================
+  let currentT = 0;
+  let playing = true;
+  let startWall = null;
+  let rafId = null;
+
+  function cancelLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function tick(now) {
+    if (!playing) {
+      rafId = null;
+      return;
+    }
+    if (startWall === null) startWall = now - currentT * 1000;
+    const elapsed = (now - startWall) / 1000;
+    currentT = elapsed % DURATION;
+    render(currentT);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    cancelLoop();
+    playing = true;
+    startWall = null;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // Deterministic capture hook: freezes timeline & synchronously renders frame
+  window.DURATION = DURATION;
+  window.seek = function seek(seconds) {
+    playing = false;
+    cancelLoop();
+    const s = Number(seconds);
+    currentT = clamp(Number.isFinite(s) ? s : 0, 0, DURATION);
+    render(currentT);
+    return currentT;
+  };
+
+  // Optional keyboard inspection shortcuts (Space: toggle play/pause, R: replay)
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (playing) {
+        playing = false;
+        cancelLoop();
+      } else {
+        startLoop();
+      }
+    } else if (e.key === 'r' || e.key === 'R') {
+      currentT = 0;
+      startLoop();
+    }
+  });
+
+  window.addEventListener('resize', () => render(currentT));
+
+  // Initial synchronous frame + automatic loop
+  render(0);
+  startLoop();
+})();
+</script>
+</body>
+</html>

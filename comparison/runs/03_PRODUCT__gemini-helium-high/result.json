@@ -1,0 +1,24 @@
+{
+  "model": "gemini-helium-high",
+  "study": "03_PRODUCT",
+  "start": "2026-12-19T15:55:28.903147+00:00",
+  "prompt_sha256": "6b75bd34748554b03d0c77f8eac2ff1bb2a18faeb4ad628ffeeed22010e86cd8",
+  "deliverable": "index.html",
+  "seconds": 220.61,
+  "end": "2026-12-19T15:59:09.513470+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-helium-high"
+  },
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 90022,
+    "output_tokens": 57482,
+    "thinking_tokens": 19503,
+    "cache_read_tokens": 617788,
+    "total_tokens": 147504
+  },
+  "sha256": "64077729c2b86e1b6aab0fa6575dc47ec42a110488d1848260b942a51fca0cf4",
+  "bytes": 68605
+}

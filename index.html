@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini Helium — Motion studies 57</title>
+<style>
+@font-face{font-family:Archivo;src:url(assets/Archivo.ttf)}
+@font-face{font-family:Mono;src:url(assets/SpaceMono-Regular.ttf)}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--hot:#ff7652;--line:#353539;--smoke:#aaa9ab;--paper:#f5f3ed}
+body{margin:0;color:var(--paper);background:#101012;font:16px Archivo,Arial,sans-serif}
+main{width:min(92%,1640px);margin:auto;padding-bottom:48px}
+button,a{color:inherit;font:inherit;cursor:pointer;background:none;text-decoration:none;padding:0;border:0}
+button:focus-visible,a:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+header,.intro,.actions,.transport,.tool,.heading,.capture,.logo{display:flex;align-items:center}
+header{height:80px;border-bottom:1px solid var(--line);justify-content:space-between}
+.logo{font-size:20px;letter-spacing:-.7px;font-weight:650;gap:14px}
+.logo svg{color:var(--hot)}
+nav{display:flex;gap:25px;font-size:15px}
+nav a:hover,.actions a:hover,.actions button:hover{color:var(--hot)}
+.intro{margin:43px 0 32px;gap:16px;justify-content:space-between}
+small,time,.n,.transport{font:12px Mono,monospace;letter-spacing:.04em}
+small{color:var(--hot);text-transform:uppercase}
+h1{font-size:clamp(43px,5.25vw,92px);letter-spacing:-.065em;font-weight:600;line-height:1;margin:10px 0 0}
+h1 i{font-weight:400;color:#92939b;font-style:normal}
+#all{border-radius:100px;padding:17px 24px;color:#161519;background:var(--hot);display:flex;align-items:center;gap:14px;font-weight:650;align-self:end;margin-bottom:3px;white-space:nowrap}
+#all:hover{background:#ff987e}
+#all time{padding-left:14px;border-left:1px solid #18171b55}
+.grid{display:grid;grid-template-columns: minmax(0,2.38fr) minmax(320px,1fr);gap:clamp(25px,3vw,48px)}
+.frame{position:relative;background:black;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+video{width:100%;height:100%;object-fit:contain;display:block}
+.heading{justify-content:space-between;color:var(--smoke);padding:3px 0 16px;border-bottom:1px solid var(--line)}
+.heading small{color:var(--smoke)}
+.list{display:grid;grid-template-rows:auto repeat(5,1fr);align-self:start;min-height:100%}
+.item{display:grid;grid-template-columns:24px minmax(85px,31%) minmax(0,1fr) 46px;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line);padding:11px 0}
+.item:hover{background:#ffffff08}
+.item img{width:100%;aspect-ratio:16/9;border-radius:5px;object-fit:cover}
+.item b{font-size:clamp(17px,1.42vw,24px);letter-spacing:-.04em;font-weight:580}
+.item em{display:block;color:var(--smoke);font-style:normal;font-size:13px;margin-top:6px;line-height:1.28}
+.n,.item time{color:var(--smoke)}
+[aria-pressed=true] b,[aria-pressed=true] .n{color:var(--hot)}
+[aria-pressed=true] img{outline:2px solid var(--hot);outline-offset:2px}
+.transport{gap:14px;color:#bbbcc2;padding-top:13px;flex-wrap:wrap}
+.transport button{font:14px Archivo;color:var(--paper);border:1px solid var(--line);border-radius:5px;padding:6px 12px}
+.transport button:hover{background:var(--line)}
+#counter{margin-left:auto}
+.detail{margin:26px 0;display:grid;grid-template-columns:1.6fr 1fr;gap:22px;align-items:start}
+h2{font-size:clamp(26px,2.4vw,40px);margin:0 0 8px;letter-spacing:-.04em;font-weight:600;line-height:1.1}
+p{color:#bbbcc2;line-height:1.52;margin:0;max-width:680px}
+.actions{justify-content:flex-end;gap:21px;flex-wrap:wrap;padding-top:8px}
+.actions a,.actions button{font-size:15px;border-bottom:1px solid #67666c;padding-bottom:5px}
+footer{padding-top:18px;border-top:1px solid var(--line);display:flex;gap:15px;justify-content:space-between;color:#92939b;font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:1120px){.grid{grid-template-columns:1.8fr 1fr;gap:22px}.item{gap:8px;grid-template-columns:18px 26% 1fr 40px}.item em{font-size:12px}.transport{gap:7px}.actions{gap:12px}}
+@media(max-width:900px){.grid,.detail{display:flex;flex-direction:column}.detail{margin-top:24px}.actions{justify-content:flex-start}.list{width:100%}.item{grid-template-columns:20px 105px 1fr 45px;gap:12px}.intro{margin:24px 0;flex-wrap:wrap}#all{padding:10px 14px;font-size:14px}header{height:66px}.logo{font-size:17px}nav{gap:13px;font-size:13px}#counter{margin-left:0}.transport{font-size:10px}.transport button{padding:5px 8px;font-size:13px}footer{flex-wrap:wrap}h1 i{display:inline}.logo svg{width:25px}}
+.bench-link{color:var(--hot)}@media(max-width:540px){header{height:auto;min-height:75px;flex-wrap:wrap;padding:14px 0;gap:12px}nav{gap:17px}.logo{gap:7px}}
+</style></head>
+<body><main>
+<header><div class="logo"><svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><ellipse cx="20" cy="20" rx="8" ry="18" transform="rotate(42 20 20)"/><ellipse cx="20" cy="20" rx="8" ry="18" transform="rotate(-42 20 20)"/><circle cx="20" cy="20" r="2" fill="currentColor"/></svg>Motion studies</div><nav><a class="bench-link" href="comparison/index.html">Compare 15 runs ↗</a><a href="research.html">Research ↗</a><a href="briefs/index.html">Briefs ↗</a></nav></header>
+<div class="intro"><div><small>Film 57 &nbsp; / &nbsp; Codex reference films</small><h1>Gemini Helium<i>.</i></h1></div>
+<button id="all"><svg width="11" height="13" viewBox="0 0 11 13"><path d="M0 0L11 6.5 0 13Z"/></svg>Play full reel<time>00:55</time></button></div>
+<div class="grid">
+<section>
+<div class="frame"><video controls playsinline preload="metadata" poster="exports/dive.jpg" src="exports/dive.mp4"></video></div>
+<div class="transport"><button id="back" aria-label="Previous frame">−1 frame</button><button id="next" aria-label="Next frame">+1 frame</button><button id="jump" hidden>Find glitch</button>
+<button id="speed">1× speed</button><span id="counter"></span></div>
+</section>
+<aside class="list"><div class="heading"><small>Selected studies</small><time>05 / 05</time></div></aside>
+</div>
+<section class="detail"><div><h2 id="title"></h2><p id="desc"></p></div><div class="actions"><button id="compare">Compare</button><a id="source">Open source ↗</a><a id="prompt">Brief ↗</a><a id="download" download>Save MP4 ↓</a></div></section>
+<footer><span>Reference builds by Codex · Original sound design</span><span>1920 × 1080 &nbsp; / &nbsp; 30 fps &nbsp; / &nbsp; Stereo</span></footer>
+</main>
+<script>
+const studies=[
+ ['reference','TokenMeter','Video to Remotion',10,'01_REFERENCE','TokenMeter.tsx','A frame-timed reconstruction of Flavio Copes’ calculator demo. Compare the price spike and the red error banner from frames 151 through 161.','01_REFERENCE/TokenMeter.tsx'],
+ ['dive','Soundings','Animated SVG',10,'02_SVG','dive.svg','A tiny submersible finds a luminous jellyfish. Watch the bell contract, the tentacles follow and the light beam drift through the water. The SVG loops every ten seconds.'],
+ ['hush','Hush','Product launch',10,'03_PRODUCT','index.html','A fictional audio editor cleans up a noisy waveform with a single switch. The cursor, click and color change meet at 4.2 seconds.'],
+ ['attention','Riverbank','AI explainer',15,'04_ATTENTION','index.html','Follow one attention head from query and keys to a weighted sum. The example uses illustrative scores and six-dimensional value vectors.'],
+ ['eclipse','Umbra','WebGL / GLSL',10,'05_WEBGL','index.html','A ten-second glide toward an eclipsed sun. The shader calculates the corona, horizon, mountain ridges and ocean reflections without image textures.'],
+ ['showreel','Five motion studies','Reel',55,'','', 'The five local builds play in sequence. For editable files, select an individual study.'],
+ ['comparison','TokenMeter, side by side','Comparison',10,'01_REFERENCE','source.mp4','Left shows Flavio Copes’ original recording. Right shows the React reconstruction. Pause at frame 151, then step through to frame 162.']
+];
+const el=id=>document.getElementById(id);
+const video=document.querySelector('video');
+let current=1,rate=1;
+function clock(){const n=studies[current][3]*30;el('counter').textContent='FRAME '+String(Math.min(n-1,Math.floor(video.currentTime*30+.001))).padStart(3,'0')+' / '+(n-1)}
+const buttons=studies.slice(0,5).map(([id,title,sub,sec],i)=>{
+ const btn=document.createElement('button');btn.className='item';
+ btn.innerHTML='<span class="n">0'+(i+1)+'</span><img alt="" src="exports/'+id+'.jpg"><span><b>'+title+'</b><em>'+sub+'</em></span><time>00:'+sec+'</time>';
+ btn.onclick=()=>load(i,true);document.querySelector('.list').appendChild(btn);return btn
+});
+function load(i,play=false){
+ current=i;const [id,label,tag,sec,folder,source,description]=studies[i];
+ video.pause();video.poster='exports/'+(i===5?'eclipse':id)+'.jpg';video.src='exports/'+id+'.mp4';
+ video.loop=i===1;video.playbackRate=rate;
+ el('title').textContent=label;el('desc').textContent=description;
+ buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i||i===6&&k===0)));
+ el('download').href=video.src;el('source').href=folder+'/'+source;el('source').hidden=i===5;
+ el('source').textContent=i===6?'Original clip ↗':i===0?'React source ↗':i===1?'Animated SVG ↗':'Live scene ↗';
+ el('prompt').hidden=i===5;el('prompt').href='briefs/index.html#'+folder;
+ el('jump').hidden=el('compare').hidden=i!==0&&i!==6;el('compare').textContent=i===6?'Rebuild only':'Compare both';
+ clock();if(play)video.play().catch(()=>{video.controls=true});
+}
+function frame(n){
+ video.pause();video.preload='auto';
+ video.currentTime=(Math.max(0,Math.min(n,studies[current][3]*30-1))+.15)/30;clock()
+}
+video.ontimeupdate=clock;video.onseeked=clock;
+el('back').onclick=()=>frame(Math.floor(video.currentTime*30+.001)-1);
+el('next').onclick=()=>frame(Math.floor(video.currentTime*30+.001)+1);
+el('jump').onclick=()=>frame(151);
+el('all').onclick=()=>load(5,true);
+el('compare').onclick=()=>load(current===6?0:6,true);
+el('speed').onclick=()=>{rate=rate===1?.5:rate===.5?.25:1;video.playbackRate=rate;el('speed').textContent=rate+'× speed'};
+load(1);
+</script>
+</body></html>

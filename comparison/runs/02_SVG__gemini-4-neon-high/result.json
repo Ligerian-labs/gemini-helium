@@ -1,0 +1,24 @@
+{
+  "model": "gemini-4-neon-high",
+  "study": "02_SVG",
+  "start": "2026-12-19T15:55:28.902400+00:00",
+  "prompt_sha256": "0cc7429ba726812b69aede6cbae8badab0e254995bc56125db997683e0c2206a",
+  "deliverable": "dive.svg",
+  "seconds": 710.6,
+  "end": "2026-12-19T16:07:19.505636+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-4-neon-high"
+  },
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 151679,
+    "output_tokens": 90629,
+    "thinking_tokens": 23225,
+    "cache_read_tokens": 2053627,
+    "total_tokens": 242308
+  },
+  "sha256": "8de2305af853e3b42bb21edf324841cec4d84e7bab09216c2c1092343a51c1aa",
+  "bytes": 727251
+}
