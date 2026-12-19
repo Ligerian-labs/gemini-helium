@@ -1,0 +1,11 @@
+{
+  "model": "gemini-4-neon-high",
+  "study": "01_REFERENCE",
+  "start": "2026-12-19T15:44:23.163970+00:00",
+  "prompt_sha256": "a33362cb82c92d13964d195c5f1d7d867643a8965a380329cedfadc0a86d43e8",
+  "deliverable": "TokenMeter.tsx",
+  "input_sha256": "4e324f8f99fb88d7975f19120d844239bba39bcdabcf15b8841711ead104d9c6",
+  "resume_time": "2026-12-19T15:56:00.854986+00:00",
+  "before_last_event_s": 237.59,
+  "continuation": "Continue the interrupted session on the originally supplied task. Retain all original constraints and use only this working directory. Reuse your work so far. If the file is already complete, finish without rewriting. No extra tasks, no external services and no memory access."
+}

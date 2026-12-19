@@ -1,0 +1,30 @@
+{
+  "model": "gemini-helium-xhigh",
+  "study": "01_REFERENCE",
+  "start": "2026-12-19T15:44:21.911460+00:00",
+  "prompt_sha256": "a33362cb82c92d13964d195c5f1d7d867643a8965a380329cedfadc0a86d43e8",
+  "deliverable": "TokenMeter.tsx",
+  "input_sha256": "4e324f8f99fb88d7975f19120d844239bba39bcdabcf15b8841711ead104d9c6",
+  "resume_time": "2026-12-19T15:56:02.061291+00:00",
+  "before_last_event_s": 214.28,
+  "continuation": "Continue the interrupted session on the originally supplied task. Retain all original constraints and use only this working directory. Reuse your work so far. If the file is already complete, finish without rewriting. No extra tasks, no external services and no memory access.",
+  "seconds": null,
+  "continuation_seconds": 251.04,
+  "end": "2026-12-19T16:00:13.103407+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-helium-xhigh"
+  },
+  "same_session": true,
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 335313,
+    "output_tokens": 89257,
+    "thinking_tokens": 35975,
+    "cache_read_tokens": 4523714,
+    "total_tokens": 424570
+  },
+  "sha256": "18176b69c49fcdf7b0bbc58920d83c94240b2e826191b03101d333954dee5834",
+  "bytes": 38926
+}

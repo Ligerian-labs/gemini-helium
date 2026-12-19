@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Hush • Cut the noise</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../studio/base.css">
+<main id="stage" data-seconds="10">
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" aria-label="Hush noise removal launch">
+<defs>
+ <filter id="shadow" x="-35%" y="-40%" width="170%" height="210%"><feDropShadow dy="32" stdDeviation="30" flood-opacity=".22"/></filter>
+ <pattern id="dots" width="36" height="36" patternUnits="userSpaceOnUse"><circle cx="18" cy="18" r="1.7" fill="#141414" opacity=".19"/></pattern>
+ <g id="logo" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" transform="skewX(-11)"><path d="M-40 -8v16M-20 -29v58M0 -46v92M20 -29v58M40 -8v16"/></g>
+</defs>
+<g id="art"></g></svg>
+</main>
+<script>
+const ink='#141413',paper='#f7f4ec',red='#ff501d';
+const clamp=x=>Math.min(1,Math.max(0,x)), ease=x=>1-Math.pow(1-clamp(x),4), smooth=x=>clamp(x)**2*(3-2*clamp(x));
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+const text=(x,y,s,size,col=ink,w=600,anchor='start',font='Archivo',spacing=-.05)=>`<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="${font}" font-size="${size}" font-weight="${w}" letter-spacing="${spacing*size}" fill="${col}">${s}</text>`;
+const rect=(x,y,w,h,r,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`;
+const mark=(x,y,s,color)=>`<g transform="translate(${x} ${y}) scale(${s})" color="${color}"><use href="#logo"/></g>`;
+const mono=(x,y,s,c=ink,anchor='start')=>text(x,y,s,22,c,400,anchor,'Mono',.01);
+const base=rect(0,0,1920,1080,0,paper);
+function opening(t){
+ const hit=ease(t/.45);
+ const cut=ease((t-1.42)/.55);
+ const letters=Array.from('noise.').map((l,i)=>{const a=ease((t-[.18,.24,.29,.34,.38,.42][i])/.42);return `<g transform="translate(${[146,469,784,937,1232,1557][i]} ${914+440*(1-a)}) rotate(${(1-a)*12})">${text(0,0,l,528,ink,840)}</g>`}).join('');
+ return base+mark(1550,174,.85,red)+text(1614,205,'Hush',82,ink,700)+
+ text(140,445+90*(1-hit),'Cut the',385,ink,820,'start','Archivo',-.03)+letters+
+ `<g transform="translate(${-2250*cut} 0)">${repeat(153,i=>{let x=i*14-108;let h=(50+274*Math.abs(Math.sin(i*42.31+t*6))**4+129*Math.sin(.124*i+t*3)**4)*(.22+.78*Math.sin(i*.05+.33)**2);return rect(x,556-h/2,10,h,5,red)})}</g>`+
+ mono(1780,989,'01 / NOISE REMOVAL',ink,'end');
+}
+function product(t){
+ const enter=ease((t-1.94)/.71),zoom=smooth((t-2.85)/1.2)-smooth((t-4.62)/1.03);
+ const on= t>=4.2,press=Math.sin(Math.PI*clamp((t-4.10)/.22));
+ const progress=smooth((t-4.2)/1.58),switchOn=ease((t-4.2)/.26);
+ const cursor=ease((t-3.20)/.96);
+ const after=ease((t-5.24)/.54);
+ const focus=(a,b)=>a+(b-a)*zoom;
+ const barCount=169;
+ const waveform=repeat(barCount,i=>{
+  let x=185+i*7.26, u=i/barCount;
+  const clean=15+Math.pow(Math.abs(Math.cos(i*1.613)),.42)*215*Math.pow(Math.sin(i*.0901+.1),6)*(.62+.38*Math.cos(i*.172)**2);
+  const noise=42+103*(.5+.5*Math.sin(i*42.376))**3;
+  const h=clean+noise, reveal=on?clamp((progress*1.04-u)*48):0;
+  let height=h*(1-reveal)+clean*reveal;
+  return rect(x,375-height/2,4.7,height,2.4,reveal>.5?red:paper)
+ });
+ const status=progress===1?'Clean audio':on?'Removing noise':'Original audio';
+ const px=1190+cursor*166,py=858-240*cursor+ease((t-4.72)/.6)*230;
+ return base+rect(0,0,1920,1080,0,'url(#dots)')+
+ `<g transform="translate(960 ${139-235*(1-enter)})">${text(0,0,t>=5.4?'Just your voice.':'Meet Noise Removal.',97,ink,720,'middle')}</g>
+ <g transform="translate(960 ${590+1040*(1-enter)}) scale(${.994+.04*after+zoom*.57}) translate(${focus(-800,-1240)} ${focus(-360,-511)})">
+ <g filter="url(#shadow)">${rect(0,0,1600,731,48,ink)}</g>
+ ${mark(83,71,.52,red)}${text(127,90,'Hush',53,paper,720)}${mono(801,81,'FIELD RECORDING  /  04.WAV','#cdcac2','middle')}
+ ${rect(1396,38,151,64,32,paper)}${text(1471,81,'Export ↗',27,ink,620,'middle')}
+ <path d="M0 139H1600M0 546H1600" stroke="#42413f" stroke-width="2"/>
+ ${repeat(11,i=>mono(185+i*122,192,'00:'+String(i).padStart(2,'0'),'#adaaa6','middle'))}
+ ${repeat(101,i=>rect(185+i*12.2,209,1,i%10?8:18,0,'#73716c'))}
+ ${rect(175,245,1245,264,16,'#292927')}
+ <circle cx="91" cy="374" r="39" fill="${red}"/><path d="M83 360L106 374 83 389Z" fill="${ink}"/>
+ ${waveform}
+ ${on&&progress<1?`<path d="M${185+1220*progress} 232v289" stroke="${red}" stroke-width="4"/>`:''}
+ ${repeat(20,i=>rect(1480+i%2*20,480-Math.floor(i/2)*22,14,16,2,Math.floor(i/2)<5+Math.sin(7*t+i%2)*2?red:'#3f403d'))}
+ ${mark(91,633,.44,on?red:paper)}
+ ${text(151,628,'Noise removal',39,paper,650)}
+ ${text(151,670,status,28,on?red:'#b5b4af',500)}
+ ${text(1225,648,on?'On':'Off',35,paper,560,'end')}
+ <g transform="translate(1342 635) scale(${1-.085*press})">${rect(-77,-41,154,82,41,on?red:'#636360')}<circle cx="${-36+72*switchOn}" cy="0" r="32" fill="${paper}"/></g>
+ ${on?`<circle cx="1378" cy="635" r="${45+ease((t-4.2)/.53)*105}" opacity="${1-clamp((t-4.2)/.55)}" fill="none" stroke="${red}" stroke-width="4"/>`:''}
+ <g transform="translate(${px} ${py}) scale(${1-.15*press})" opacity="${clamp((t-3.18)*9)*(1-clamp((t-4.65)*2))}"><path d="M0 0L17 76 34 52 68 51Z" fill="white" stroke="black" stroke-width="4" stroke-linejoin="round"/></g>
+ </g>`
+}
+function closing(t){
+ const k=ease((t-7.5)/.83), reveal=ease((t-7.94)/.72);
+ return `<circle cx="960" cy="530" r="${k*1220}" fill="${red}"/>
+ <g transform="translate(${960-338*reveal} ${514-46*reveal}) scale(${(.19+2.35*k)})">${mark(0,0,1,ink)}</g>
+ <g opacity="${reveal}">${text(805,563+120*(1-reveal),'Hush',280,ink,770)}</g>
+ <g opacity="${ease((t-8.42)/.59)}">${text(960,733,'One click. Clear audio.',64,ink,535,'middle')}</g>`;
+}
+window.draw=t=>document.getElementById('art').innerHTML=(t<1.94?opening(t):t<7.75?product(t):'')+(t>=7.5?closing(t):'');
+</script><script src="../studio/player.js"></script></html>

@@ -1,0 +1,2282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hush — Studio Silence. One Click.</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0A0A09;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage {
+    display: block;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    max-width: 100vw;
+    max-height: 100vh;
+    background: #F3EFE6;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080" aria-label="Hush 10-second launch film"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const W = 1920;
+  const H = 1080;
+  const DURATION = 10.0;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // =========================================================================
+  // PALETTE & TYPOGRAPHY SYSTEM (Swiss Modernism)
+  // =========================================================================
+  const C = {
+    paper: '#F3EFE6',
+    paperWarm: '#EAE4D7',
+    paperTint: '#E2DBD0',
+    paperRule: 'rgba(17, 17, 16, 0.13)',
+    paperRuleStrong: 'rgba(17, 17, 16, 0.28)',
+    ink: '#111110',
+    inkDeep: '#0B0B0A',
+    inkPanel: '#171615',
+    inkBay: '#100F0E',
+    inkRule: 'rgba(243, 239, 230, 0.12)',
+    inkRuleStrong: 'rgba(243, 239, 230, 0.24)',
+    mutedLight: '#6F6A61',
+    mutedDark: '#8E887E',
+    orange: '#FF4810',
+    orangeBright: '#FF6B3D',
+    orangeDeep: '#D63200',
+    orangeGlow: 'rgba(255, 72, 16, 0.22)',
+    orangeSoft: 'rgba(255, 72, 16, 0.11)',
+    white: '#FAF7F0'
+  };
+
+  const FONT_SANS = "'Helvetica Neue', 'Neue Haas Grotesk Display Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Arial', sans-serif";
+  const FONT_MONO = "'SF Mono', 'JetBrains Mono', ui-monospace, 'Menlo', 'Monaco', 'Courier New', monospace";
+
+  // =========================================================================
+  // DETERMINISTIC PRNG & MATH HELPERS
+  // =========================================================================
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hash1(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  }
+
+  function clamp(v, min, max) {
+    return v < min ? min : v > max ? max : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function mapRange(t, t0, t1, easeFn) {
+    const raw = clamp((t - t0) / (t1 - t0), 0, 1);
+    return easeFn ? easeFn(raw) : raw;
+  }
+
+  // Original Swiss Motion Easing Curves
+  const E = {
+    linear: (x) => x,
+    outExpo: (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x)),
+    inExpo: (x) => (x <= 0 ? 0 : Math.pow(2, 10 * (x - 1))),
+    inOutExpo: (x) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      return x < 0.5 ? Math.pow(2, 20 * x - 10) / 2 : (2 - Math.pow(2, -20 * x + 10)) / 2;
+    },
+    outQuart: (x) => 1 - Math.pow(1 - x, 4),
+    inQuart: (x) => x * x * x * x,
+    inOutQuint: (x) => (x < 0.5 ? 16 * x * x * x * x * x : 1 - Math.pow(-2 * x + 2, 5) / 2),
+    outQuint: (x) => 1 - Math.pow(1 - x, 5),
+    inOutCubic: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+    outCubic: (x) => 1 - Math.pow(1 - x, 3),
+    outBack: (x) => {
+      const c1 = 1.45;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    },
+    swissSnap: (x) => {
+      // Fast mechanical departure, ultra-crisp settled arrival
+      return x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 4.5);
+    }
+  };
+
+  function cubicBezier(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    return (
+      u * u * u * p0 +
+      3 * u * u * t * p1 +
+      3 * u * t * t * p2 +
+      t * t * t * p3
+    );
+  }
+
+  // =========================================================================
+  // PRECOMPUTED TACTILE PAPER GRAIN PATTERN (Deterministic)
+  // =========================================================================
+  const grainDarkPattern = (() => {
+    const gc = document.createElement('canvas');
+    gc.width = 256;
+    gc.height = 256;
+    const gctx = gc.getContext('2d');
+    const img = gctx.createImageData(256, 256);
+    const rng = mulberry32(0x48555348); // "HUSH"
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = rng();
+      if (n > 0.62) {
+        d[i] = 243; d[i + 1] = 239; d[i + 2] = 230;
+        d[i + 3] = Math.floor((n - 0.62) * 28);
+      } else if (n < 0.34) {
+        d[i] = 17; d[i + 1] = 16; d[i + 2] = 15;
+        d[i + 3] = Math.floor((0.34 - n) * 34);
+      } else {
+        d[i + 3] = 0;
+      }
+    }
+    gctx.putImageData(img, 0, 0);
+    return ctx.createPattern(gc, 'repeat');
+  })();
+
+  const grainLightPattern = (() => {
+    const gc = document.createElement('canvas');
+    gc.width = 256;
+    gc.height = 256;
+    const gctx = gc.getContext('2d');
+    const img = gctx.createImageData(256, 256);
+    const rng = mulberry32(0x50415052); // "PAPR"
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = rng();
+      if (n < 0.42) {
+        d[i] = 40; d[i + 1] = 35; d[i + 2] = 28;
+        d[i + 3] = Math.floor((0.42 - n) * 24);
+      } else if (n > 0.72) {
+        d[i] = 255; d[i + 1] = 253; d[i + 2] = 248;
+        d[i + 3] = Math.floor((n - 0.72) * 30);
+      } else {
+        d[i + 3] = 0;
+      }
+    }
+    gctx.putImageData(img, 0, 0);
+    return ctx.createPattern(gc, 'repeat');
+  })();
+
+  function applyGrain(isDark, alpha = 1) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = isDark ? grainDarkPattern : grainLightPattern;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // PRECOMPUTED REALISTIC SPEECH + AMBIENT NOISE WAVEFORM DATA
+  // =========================================================================
+  const WAVE_BINS = 420;
+  const waveData = (() => {
+    const rng = mulberry32(0x57415645); // "WAVE"
+    const speechPos = new Float32Array(WAVE_BINS);
+    const speechNeg = new Float32Array(WAVE_BINS);
+    const speechRms = new Float32Array(WAVE_BINS);
+    const noisePos = new Float32Array(WAVE_BINS);
+    const noiseNeg = new Float32Array(WAVE_BINS);
+    const noisePhase = new Float32Array(WAVE_BINS);
+
+    // Realistic spoken vocal syllables: [center, width, amp, sharpness]
+    // Three clear spoken phrases with deliberate SILENCE GAPS so noise floor is dramatic!
+    const syllables = [
+      // Phrase 1: "We recorded a great take..." (0.045 - 0.305)
+      [0.068, 0.014, 0.46, 1.8],
+      [0.095, 0.017, 0.72, 1.6],
+      [0.122, 0.012, 0.54, 2.2],
+      [0.155, 0.022, 0.88, 1.4],
+      [0.188, 0.014, 0.62, 1.9],
+      [0.218, 0.019, 0.79, 1.5],
+      [0.252, 0.016, 0.66, 1.7],
+      [0.282, 0.015, 0.42, 2.1],
+
+      // GAP 1 (0.305 - 0.415) -> Exposed HUM + HISS silence gap!
+
+      // Small natural inhale breath before phrase 2
+      [0.402, 0.008, 0.14, 2.4],
+
+      // Phrase 2: "...until the room ruined it." (0.420 - 0.675)
+      [0.438, 0.016, 0.68, 1.6],
+      [0.468, 0.020, 0.94, 1.3],
+      [0.502, 0.015, 0.76, 1.8],
+      [0.532, 0.013, 0.52, 2.1],
+      [0.562, 0.022, 0.98, 1.35], // Strongest vocal peak
+      [0.598, 0.017, 0.74, 1.6],
+      [0.630, 0.019, 0.64, 1.7],
+      [0.658, 0.013, 0.38, 2.2],
+
+      // GAP 2 (0.675 - 0.785) -> Exposed HUM + HISS silence gap!
+
+      // Phrase 3: "Hush fixes it." (0.790 - 0.950)
+      [0.808, 0.016, 0.82, 1.5],
+      [0.838, 0.018, 0.90, 1.4],
+      [0.870, 0.015, 0.68, 1.8],
+      [0.902, 0.020, 0.76, 1.5],
+      [0.932, 0.014, 0.44, 2.0]
+    ];
+
+    // Sharp consonant plosives / transients
+    const transients = [0.092, 0.148, 0.212, 0.462, 0.556, 0.804, 0.835, 0.896];
+    // Room noise clicks/pops inside the silence gaps
+    const noisePops = [0.338, 0.374, 0.712, 0.754, 0.022, 0.972];
+
+    for (let i = 0; i < WAVE_BINS; i++) {
+      const u = i / (WAVE_BINS - 1);
+
+      // Compute vocal syllable envelope
+      let env = 0;
+      for (let s = 0; s < syllables.length; s++) {
+        const [c, w, a, p] = syllables[s];
+        const dist = Math.abs(u - c) / w;
+        if (dist < 3.0) {
+          env += a * Math.exp(-Math.pow(dist, p));
+        }
+      }
+      env = clamp(env, 0, 1.0);
+
+      // Add plosive micro-transients
+      let trans = 0;
+      for (let k = 0; k < transients.length; k++) {
+        const d = Math.abs(u - transients[k]);
+        if (d < 0.005) {
+          trans += (1 - d / 0.005) * 0.22;
+        }
+      }
+
+      // High-frequency formant modulation (makes bars look like real sampled vocal PCM)
+      const harmonic =
+        0.58 +
+        0.24 * Math.abs(Math.sin(i * 0.87 + 0.4)) +
+        0.18 * Math.abs(Math.sin(i * 2.13 + 1.9)) +
+        0.14 * (rng() - 0.35);
+
+      const peak = clamp(env * harmonic + trans * (0.7 + 0.3 * rng()), 0, 1.0);
+
+      // Real condenser mic speech has slight positive/negative polarity asymmetry
+      const asymPos = 0.88 + 0.26 * rng();
+      const asymNeg = 0.84 + 0.26 * rng();
+
+      // Suppress tiny numerical tails in silence gaps so CLEAN state is razor-flat!
+      const cleanGate = peak < 0.032 ? 0 : peak;
+      speechPos[i] = clamp(cleanGate * asymPos, 0, 1.0);
+      speechNeg[i] = clamp(cleanGate * asymNeg, 0, 1.0);
+      speechRms[i] = cleanGate * (0.44 + 0.16 * Math.sin(i * 0.45));
+
+      // Ambient noise floor: 60Hz HVAC hum + broadband preamp hiss + room pops
+      const hum = 0.078 + 0.036 * Math.sin(u * Math.PI * 34) + 0.022 * Math.cos(u * Math.PI * 71 + 0.8);
+      const hissPos = (0.045 + 0.125 * Math.pow(rng(), 1.35));
+      const hissNeg = (0.045 + 0.125 * Math.pow(rng(), 1.35));
+
+      let pop = 0;
+      for (let k = 0; k < noisePops.length; k++) {
+        const d = Math.abs(u - noisePops[k]);
+        if (d < 0.0045) {
+          pop += (1 - d / 0.0045) * 0.20;
+        }
+      }
+
+      noisePos[i] = clamp(hum + hissPos + pop, 0.06, 0.42);
+      noiseNeg[i] = clamp(hum + hissNeg + pop * 0.85, 0.06, 0.42);
+      noisePhase[i] = rng() * Math.PI * 2;
+    }
+
+    return { speechPos, speechNeg, speechRms, noisePos, noiseNeg, noisePhase };
+  })();
+
+  // Precomputed cleansing particles (tiny crisp Swiss squares dissolved behind beam)
+  const wipeParticles = (() => {
+    const rng = mulberry32(0x50415254);
+    const arr = [];
+    for (let i = 0; i < 64; i++) {
+      arr.push({
+        u: rng(), // horizontal position along waveform [0,1]
+        yOff: (rng() - 0.5) * 190,
+        size: 3 + Math.floor(rng() * 6),
+        vx: -28 - rng() * 64,
+        vy: (rng() - 0.5) * 58,
+        life: 0.22 + rng() * 0.26
+      });
+    }
+    return arr;
+  })();
+
+  // =========================================================================
+  // SWISS TYPOGRAPHY & GRAPHIC PRIMITIVES
+  // =========================================================================
+  function setFont(weight, size, family = FONT_SANS) {
+    ctx.font = `${weight} ${size}px ${family}`;
+  }
+
+  function measureTrackedText(text, tracking = 0) {
+    if (!text) return 0;
+    const base = ctx.measureText(text).width;
+    return base + tracking * Math.max(0, text.length - 1);
+  }
+
+  function drawTrackedText(text, x, y, tracking = 0, align = 'left') {
+    if (!text) return 0;
+    const totalW = measureTrackedText(text, tracking);
+    let cursorX = x;
+    if (align === 'center') cursorX = x - totalW / 2;
+    else if (align === 'right') cursorX = x - totalW;
+
+    ctx.textAlign = 'left';
+    if (Math.abs(tracking) < 0.05) {
+      ctx.fillText(text, cursorX, y);
+      return totalW;
+    }
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      ctx.fillText(ch, cursorX, y);
+      cursorX += ctx.measureText(ch).width + tracking;
+    }
+    return totalW;
+  }
+
+  function drawMaskedTrackedText(text, x, y, tracking, align, progress, direction = 1, clipHeight = 260) {
+    // direction = 1: rises from bottom into place; -1: drops from top into place
+    const top = y - clipHeight * 0.84;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, W, clipHeight);
+    ctx.clip();
+    const offset = (1 - progress) * clipHeight * 0.92 * direction;
+    drawTrackedText(text, x, y + offset, tracking, align);
+    ctx.restore();
+  }
+
+  function roundRectPath(x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function drawCrosshair(x, y, size, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x - size, y);
+    ctx.lineTo(x + size, y);
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x, y + size);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function formatTimecode(t) {
+    const totalFrames = Math.floor(clamp(t, 0, DURATION) * 60);
+    const secs = Math.floor(totalFrames / 60);
+    const frames = totalFrames % 60;
+    const ss = String(secs).padStart(2, '0');
+    const ff = String(frames).padStart(2, '0');
+    return `00:${ss}:${ff}`;
+  }
+
+  function drawSwissGrid(isDark, alpha = 1) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = isDark ? C.inkRule : C.paperRule;
+    ctx.lineWidth = 1;
+
+    // 12-column Swiss editorial grid with 80px outer margins
+    const marginX = 80;
+    const cols = 12;
+    const colW = (W - marginX * 2) / cols;
+    for (let i = 0; i <= cols; i++) {
+      const gx = Math.round(marginX + i * colW) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, 64);
+      ctx.lineTo(gx, H - 64);
+      ctx.stroke();
+    }
+
+    // Horizontal structural rails
+    const rows = [64, 148, 540, 932, 1016];
+    for (let i = 0; i < rows.length; i++) {
+      const gy = rows[i] + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(marginX, gy);
+      ctx.lineTo(W - marginX, gy);
+      ctx.stroke();
+    }
+
+    // Precision Swiss corner registration crosshairs
+    const crossColor = isDark ? 'rgba(243, 239, 230, 0.34)' : 'rgba(17, 17, 16, 0.34)';
+    drawCrosshair(80, 64, 7, crossColor);
+    drawCrosshair(W - 80, 64, 7, crossColor);
+    drawCrosshair(80, H - 64, 7, crossColor);
+    drawCrosshair(W - 80, H - 64, 7, crossColor);
+    ctx.restore();
+  }
+
+  function drawEditorialChrome(t, sectionLabel, isDark, alpha = 1, activeOrangeDot = false) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const fg = isDark ? C.paper : C.ink;
+    const muted = isDark ? C.mutedDark : C.mutedLight;
+
+    ctx.textBaseline = 'middle';
+    setFont(700, 15, FONT_MONO);
+    ctx.fillStyle = fg;
+    drawTrackedText('HUSH®  AUDIO ENGINE', 96, 40, 2.2, 'left');
+
+    setFont(600, 14, FONT_MONO);
+    ctx.fillStyle = muted;
+    drawTrackedText(sectionLabel, W / 2, 40, 2.8, 'center');
+
+    // Timecode top right
+    const tc = formatTimecode(t);
+    ctx.fillStyle = fg;
+    setFont(600, 15, FONT_MONO);
+    drawTrackedText(tc, W - 96, 40, 1.8, 'right');
+
+    // Status indicator dot next to timecode
+    ctx.beginPath();
+    ctx.arc(W - 208, 40, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = activeOrangeDot ? C.orange : (isDark ? 'rgba(243,239,230,0.4)' : 'rgba(17,17,16,0.35)');
+    ctx.fill();
+
+    // Bottom editorial rail
+    setFont(500, 13, FONT_MONO);
+    ctx.fillStyle = muted;
+    drawTrackedText('48 KHZ · 24-BIT · REAL-TIME DSP', 96, H - 36, 2.0, 'left');
+    drawTrackedText('SWISS ACOUSTIC ARCHIVE // 010.0S', W - 96, H - 36, 1.8, 'right');
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // HUSH GEOMETRIC EMBLEM (Original Architectural Acoustic H-Gate)
+  // =========================================================================
+  function drawHushMark(cx, cy, size, morphProgress, t, inverted = false) {
+    // morphProgress: 0 = noisy chaotic bars -> 1 = serene architectural H sound-gate
+    ctx.save();
+    const half = size / 2;
+    const x = cx - half;
+    const y = cy - half;
+
+    // Hot orange Swiss monolith square
+    ctx.fillStyle = inverted ? C.ink : C.orange;
+    ctx.fillRect(x, y, size, size);
+
+    // Subtle crisp inner corner register
+    const barColor = inverted ? C.orange : C.ink;
+    const pad = size * 0.19;
+    const innerW = size - pad * 2;
+    const innerH = size - pad * 2;
+
+    // 5 vertical acoustic bars morphing into clean H-gate:
+    // Bars 0 & 4 become the bold left & right pillars of the H;
+    // Bars 1, 2, 3 compress cleanly into a razor-crisp horizontal silence bridge!
+    const count = 5;
+    const gap = innerW * 0.085;
+    const barW = (innerW - gap * (count - 1)) / count;
+    const settle = E.outQuint(clamp(morphProgress, 0, 1));
+    const microBreath = Math.sin(t * 2.8) * 0.015 * settle;
+
+    ctx.fillStyle = barColor;
+    for (let i = 0; i < count; i++) {
+      const bx = x + pad + i * (barW + gap);
+      const isPillar = i === 0 || i === count - 1;
+      const noisyH = innerH * (0.35 + 0.55 * hash1(i * 17.3 + Math.floor(t * 14)));
+      const targetH = isPillar ? innerH * 0.96 : innerH * (0.14 + microBreath);
+      const bh = lerp(noisyH, targetH, settle);
+      const by = cy - bh / 2;
+      ctx.fillRect(bx, by, barW, bh);
+    }
+
+    // Crisp horizontal acoustic silence bar bridging the center at full lock
+    if (settle > 0.25) {
+      const bridgeP = mapRange(settle, 0.25, 1.0, E.outQuart);
+      const bw = innerW * bridgeP;
+      const bh = Math.max(3, size * 0.082);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // REALISTIC SPEECH + NOISE WAVEFORM RENDERER
+  // =========================================================================
+  function drawWaveformLayer(opts) {
+    const {
+      x, y, w, h,
+      t,
+      mode, // 'editor' | 'before' | 'after'
+      cleanSplitX = -1, // bars left of cleanSplitX are cleaned (for editor beam)
+      cleanTransitionW = 90,
+      playheadU = -1,
+      zoomStart = 0.0,
+      zoomEnd = 1.0,
+      verticalScale = 1.0
+    } = opts;
+
+    const midY = y + h / 2;
+    const halfH = (h * 0.45) * verticalScale;
+
+    const startIdx = Math.floor(zoomStart * (WAVE_BINS - 1));
+    const endIdx = Math.ceil(zoomEnd * (WAVE_BINS - 1));
+    const count = Math.max(2, endIdx - startIdx + 1);
+    const step = w / count;
+    const barW = Math.max(1.5, step * 0.64);
+
+    // Center silence hairline
+    ctx.save();
+    ctx.strokeStyle = mode === 'before'
+      ? 'rgba(17, 17, 16, 0.22)'
+      : 'rgba(243, 239, 230, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, midY + 0.5);
+    ctx.lineTo(x + w, midY + 0.5);
+    ctx.stroke();
+
+    // Subtle noise-floor band highlight in noisy regions
+    if (mode === 'before' || mode === 'editor') {
+      const bandStartX = mode === 'editor' ? clamp(cleanSplitX, x, x + w) : x;
+      const bandW = (x + w) - bandStartX;
+      if (bandW > 1) {
+        const floorH = halfH * 0.34;
+        const grad = ctx.createLinearGradient(0, midY - floorH, 0, midY + floorH);
+        grad.addColorStop(0, 'rgba(255, 72, 16, 0.0)');
+        grad.addColorStop(0.5, mode === 'before' ? 'rgba(255, 72, 16, 0.16)' : 'rgba(255, 72, 16, 0.15)');
+        grad.addColorStop(1, 'rgba(255, 72, 16, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(bandStartX, midY - floorH, bandW, floorH * 2);
+
+        // Dashed noise floor threshold lines (-21.4 dB)
+        ctx.strokeStyle = 'rgba(255, 72, 16, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.moveTo(bandStartX, midY - halfH * 0.24);
+        ctx.lineTo(x + w, midY - halfH * 0.24);
+        ctx.moveTo(bandStartX, midY + halfH * 0.24);
+        ctx.lineTo(x + w, midY + halfH * 0.24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // Draw each high-res waveform bar (Peak + RMS + Separable Noise Layer)
+    for (let k = 0; k < count; k++) {
+      const i = clamp(startIdx + k, 0, WAVE_BINS - 1);
+      const bx = x + k * step;
+
+      // Determine how clean this bar is: 0 = fully noisy, 1 = fully hushed
+      let cleanFactor = 0;
+      if (mode === 'after') {
+        cleanFactor = 1;
+      } else if (mode === 'before') {
+        cleanFactor = 0;
+      } else if (cleanSplitX > x) {
+        cleanFactor = clamp((cleanSplitX - bx) / cleanTransitionW, 0, 1);
+        cleanFactor = E.outCubic(cleanFactor);
+      }
+
+      const noiseAmt = 1 - cleanFactor;
+
+      // Subtle living high-frequency jitter on the ambient noise spikes (deterministic from t)
+      const jitterPos = 0.80 + 0.34 * Math.sin(t * 28 + waveData.noisePhase[i] + i * 0.7);
+      const jitterNeg = 0.80 + 0.34 * Math.cos(t * 31 + waveData.noisePhase[i] * 1.3 + i * 0.9);
+
+      const nPos = waveData.noisePos[i] * jitterPos * noiseAmt;
+      const nNeg = waveData.noiseNeg[i] * jitterNeg * noiseAmt;
+
+      const sPos = waveData.speechPos[i];
+      const sNeg = waveData.speechNeg[i];
+      const sRms = waveData.speechRms[i];
+
+      // 1) Draw Ambient Noise Floor Layer (Hot Orange jagged spikes)
+      if (noiseAmt > 0.008) {
+        // Noise sits in silence gaps AND fuzzes onto speech edges
+        const nTopH = Math.max(nPos, sPos > 0.02 ? sPos + nPos * 0.32 : nPos) * halfH;
+        const nBotH = Math.max(nNeg, sNeg > 0.02 ? sNeg + nNeg * 0.32 : nNeg) * halfH;
+
+        ctx.fillStyle = mode === 'before'
+          ? `rgba(255, 72, 16, ${0.88 * noiseAmt})`
+          : `rgba(255, 72, 16, ${0.82 * noiseAmt})`;
+
+        if (nTopH > 0.6) {
+          ctx.fillRect(bx, midY - nTopH, barW, nTopH);
+        }
+        if (nBotH > 0.6) {
+          ctx.fillRect(bx, midY, barW, nBotH);
+        }
+      }
+
+      // 2) Draw Speech Signal Layer (Sculptural Peak + Inner RMS Core)
+      const spTopH = sPos * halfH;
+      const spBotH = sNeg * halfH;
+
+      const isNearPlayhead = playheadU >= 0 && Math.abs((k / count) - playheadU) < 0.012;
+
+      if (spTopH > 0.6 || spBotH > 0.6) {
+        if (mode === 'before') {
+          // On tactile off-white BEFORE: dark muted ink speech polluted by orange noise
+          ctx.fillStyle = 'rgba(17, 17, 16, 0.78)';
+          ctx.fillRect(bx, midY - spTopH, barW, spTopH + spBotH);
+          ctx.fillStyle = '#111110';
+          const rmsH = sRms * halfH;
+          ctx.fillRect(bx, midY - rmsH, barW, rmsH * 2);
+        } else {
+          // On rich black EDITOR / AFTER: crisp archival off-white speech
+          const brightness = lerp(0.72, 1.0, cleanFactor);
+          ctx.fillStyle = isNearPlayhead
+            ? C.orangeBright
+            : `rgba(243, 239, 230, ${brightness})`;
+          ctx.fillRect(bx, midY - spTopH, barW, spTopH + spBotH);
+
+          // Dense brighter inner RMS core for true DAW realism
+          const rmsH = sRms * halfH;
+          ctx.fillStyle = isNearPlayhead
+            ? '#FFFFFF'
+            : `rgba(255, 252, 245, ${lerp(0.38, 0.92, cleanFactor)})`;
+          ctx.fillRect(bx, midY - rmsH, barW, rmsH * 2);
+        }
+      } else if (cleanFactor > 0.85 && mode !== 'before') {
+        // Pure clean silence hairline accent
+        ctx.fillStyle = 'rgba(243, 239, 230, 0.35)';
+        ctx.fillRect(bx, midY - 0.75, barW, 1.5);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ORIGINAL SWISS VECTOR CURSOR
+  // =========================================================================
+  function drawCursor(x, y, pressScale = 1.0, alpha = 1.0) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.scale(pressScale, pressScale);
+
+    // Subtle crisp architectural shadow
+    ctx.save();
+    ctx.translate(4, 6);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 38);
+    ctx.lineTo(10.5, 29.5);
+    ctx.lineTo(17.5, 44);
+    ctx.lineTo(23.5, 41);
+    ctx.lineTo(16.5, 26.5);
+    ctx.lineTo(29.5, 26.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Precision geometric cursor body
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 38);
+    ctx.lineTo(10.5, 29.5);
+    ctx.lineTo(17.5, 44);
+    ctx.lineTo(23.5, 41);
+    ctx.lineTo(16.5, 26.5);
+    ctx.lineTo(29.5, 26.5);
+    ctx.closePath();
+
+    ctx.fillStyle = C.paper;
+    ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'miter';
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+
+    // Hot orange pinpoint micro-accent inside cursor tip
+    ctx.fillStyle = C.orange;
+    ctx.beginPath();
+    ctx.arc(3.8, 7.2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ACT I: THE PROBLEM — KINETIC TYPOGRAPHY (0.00s – 2.55s)
+  // =========================================================================
+  function renderAct1(t) {
+    // Tactile off-white base
+    ctx.fillStyle = C.paper;
+    ctx.fillRect(0, 0, W, H);
+    drawSwissGrid(false, 1);
+
+    const hasNoiseHit = t >= 0.72;
+    drawEditorialChrome(t, '01 / THE PROBLEM', false, 1, hasNoiseHit);
+
+    // --- PHASE 1A: "GREAT TAKE." (0.00s - 0.78s) ---
+    if (t < 0.92) {
+      // At t=0.00, already 22% into opening so frame 0.00 is visually composed
+      const lineP = mapRange(t, -0.06, 0.24, E.outExpo);
+      const greatP = mapRange(t, -0.04, 0.34, E.swissSnap);
+      const takeP = mapRange(t, 0.14, 0.50, E.swissSnap);
+      const exitP = mapRange(t, 0.68, 0.90, E.inExpo);
+
+      ctx.save();
+      // Rapid upward shear exit as noise slams in
+      ctx.translate(0, -exitP * 540);
+      ctx.globalAlpha = 1 - exitP * 0.95;
+
+      // Center Swiss structural hairline
+      const lineW = (W - 160) * lineP;
+      ctx.strokeStyle = C.ink;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(80, 540);
+      ctx.lineTo(80 + lineW, 540);
+      ctx.stroke();
+
+      // Clean vocal signal pill on upper right
+      const pillP = mapRange(t, 0.18, 0.48, E.outQuart);
+      if (pillP > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = pillP * (1 - exitP);
+        roundRectPath(1360, 212, 464, 72, 36);
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Calm mini clean vocal wave inside pill
+        ctx.fillStyle = C.ink;
+        for (let i = 0; i < 28; i++) {
+          const u = i / 27;
+          const env = Math.sin(u * Math.PI);
+          const bh = 6 + env * (18 + 12 * Math.abs(Math.sin(t * 7 + i * 0.65)));
+          ctx.fillRect(1394 + i * 10, 248 - bh / 2, 4.5, bh);
+        }
+        setFont(700, 15, FONT_MONO);
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = C.mutedLight;
+        drawTrackedText('CLEAN TAKE', 1796, 248, 2.0, 'right');
+        ctx.restore();
+      }
+
+      // Monumental Swiss Typography: GREAT / TAKE.
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = C.ink;
+      setFont(800, 246, FONT_SANS);
+      drawMaskedTrackedText('GREAT', 92, 502, -11, 'left', greatP, 1, 280);
+      drawMaskedTrackedText('TAKE', 92, 770, -11, 'left', takeP, -1, 280);
+
+      // Iconic Hot Orange period after TAKE (flush to baseline, crisp clearance)
+      const takeW = measureTrackedText('TAKE', -11);
+      if (takeP > 0.35) {
+        const dotP = mapRange(takeP, 0.35, 1.0, E.outBack);
+        ctx.save();
+        const dotSz = 38;
+        const dx = 92 + takeW + 30 + dotSz / 2;
+        const dy = 770 - dotSz / 2;
+        ctx.translate(dx, dy);
+        ctx.scale(dotP, dotP);
+        ctx.fillStyle = C.orange;
+        ctx.fillRect(-dotSz / 2, -dotSz / 2, dotSz, dotSz);
+        ctx.restore();
+      }
+
+      // Asymmetric Swiss side specification note
+      const noteP = mapRange(t, 0.30, 0.58, E.outQuart);
+      ctx.save();
+      ctx.globalAlpha = noteP * (1 - exitP);
+      ctx.textBaseline = 'top';
+      setFont(700, 20, FONT_SANS);
+      ctx.fillStyle = C.ink;
+      drawTrackedText('STUDIO VOCAL RECORDING', 1120, 586, 0.8, 'left');
+      setFont(500, 17, FONT_MONO);
+      ctx.fillStyle = C.mutedLight;
+      drawTrackedText('MIC: CONDENSER LARGE-DIAPHRAGM', 1120, 622, 1.2, 'left');
+      drawTrackedText('PERFORMANCE: 10/10 — KEEP THIS ONE', 1120, 650, 1.2, 'left');
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    // --- PHASE 1B: "RUINED BY HUM / HISS / STATIC / ROOM" (0.70s - 2.30s) ---
+    if (t >= 0.68) {
+      const compressP = mapRange(t, 1.84, 2.28, E.inOutExpo);
+      const sceneScaleY = lerp(1.0, 0.04, compressP);
+      const sceneAlpha = 1 - mapRange(t, 2.12, 2.34, E.linear);
+
+      ctx.save();
+      // Morphing vertical compression into center track lane at 1.84s -> 2.28s
+      ctx.translate(0, 540);
+      ctx.scale(1, Math.max(0.005, sceneScaleY));
+      ctx.translate(0, -540);
+      ctx.globalAlpha = sceneAlpha;
+
+      // Top kinetic eyebrow banner: "GREAT TAKE — RUINED BY"
+      const bannerP = mapRange(t, 0.70, 0.94, E.outExpo);
+      if (bannerP > 0.01) {
+        const bx = 80;
+        const by = 114;
+        const tagW = 368 * bannerP;
+        ctx.fillStyle = C.orange;
+        ctx.fillRect(bx, by, tagW, 56);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx, by, tagW, 56);
+        ctx.clip();
+        ctx.textBaseline = 'middle';
+        setFont(800, 30, FONT_SANS);
+        ctx.fillStyle = C.ink;
+        drawTrackedText('RUINED BY', bx + 24, by + 29, 3.2, 'left');
+        ctx.restore();
+
+        // Secondary context label beside tag
+        ctx.save();
+        ctx.globalAlpha = bannerP;
+        ctx.textBaseline = 'middle';
+        setFont(600, 18, FONT_MONO);
+        ctx.fillStyle = C.ink;
+        drawTrackedText('GREAT TAKE.  //  SIGNAL COMPROMISED', bx + 398, by + 29, 1.8, 'left');
+        ctx.restore();
+      }
+
+      // 4 Kinetic Swiss Noise Rows (left/center grid, x = 80..1580)
+      const rows = [
+        {
+          word: 'HUM',
+          tag: '60 HZ AC',
+          db: '-24 dB',
+          tStart: 0.78,
+          y: 196,
+          h: 174,
+          style: 'light',
+          motion: 'hum'
+        },
+        {
+          word: 'HISS',
+          tag: '12 KHZ PREAMP',
+          db: '-21 dB',
+          tStart: 0.98,
+          y: 382,
+          h: 174,
+          style: 'dark',
+          motion: 'hiss'
+        },
+        {
+          word: 'STATIC',
+          tag: 'BROADBAND',
+          db: '-18 dB',
+          tStart: 1.18,
+          y: 568,
+          h: 174,
+          style: 'orange',
+          motion: 'static'
+        },
+        {
+          word: 'ROOM',
+          tag: 'RT60 1.4S',
+          db: '-19 dB',
+          tStart: 1.38,
+          y: 754,
+          h: 174,
+          style: 'inkOutline',
+          motion: 'room'
+        }
+      ];
+
+      const rowX = 80;
+      const rowW = 1490;
+
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const rp = mapRange(t, row.tStart, row.tStart + 0.24, E.outExpo);
+        if (rp <= 0.005) continue;
+
+        ctx.save();
+        // Horizontal Swiss wipe reveal
+        const revW = rowW * rp;
+        ctx.beginPath();
+        ctx.rect(rowX, row.y, revW, row.h);
+        ctx.clip();
+
+        // Background plate
+        if (row.style === 'dark') {
+          ctx.fillStyle = C.ink;
+          ctx.fillRect(rowX, row.y, rowW, row.h);
+        } else if (row.style === 'orange') {
+          ctx.fillStyle = C.orange;
+          ctx.fillRect(rowX, row.y, rowW, row.h);
+        } else if (row.style === 'light') {
+          ctx.fillStyle = C.paperWarm;
+          ctx.fillRect(rowX, row.y, rowW, row.h);
+          ctx.strokeStyle = C.ink;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(rowX + 1, row.y + 1, rowW - 2, row.h - 2);
+        } else {
+          ctx.fillStyle = C.ink;
+          ctx.fillRect(rowX, row.y, rowW, row.h);
+        }
+
+        // Acoustic interference graphics specific to each noise type
+        const activeAge = Math.max(0, t - row.tStart);
+
+        if (row.motion === 'hum') {
+          // 60Hz vibrating orange sine bars behind HUM
+          ctx.strokeStyle = C.orange;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let sx = rowX + 540; sx <= rowX + rowW - 220; sx += 6) {
+            const sy = row.y + row.h / 2 + Math.sin(sx * 0.045 + t * 52) * 34;
+            if (sx === rowX + 540) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+
+          // Vibrating typography
+          const vibY = Math.sin(t * 92) * 3.8 * rp;
+          const vibX = Math.cos(t * 68) * 2.2 * rp;
+          ctx.fillStyle = C.ink;
+          ctx.textBaseline = 'middle';
+          setFont(900, 142, FONT_SANS);
+          drawTrackedText(row.word, rowX + 34 + vibX, row.y + row.h / 2 + 6 + vibY, -6, 'left');
+        } else if (row.motion === 'hiss') {
+          // High-frequency crisp vertical orange hiss needles across the dark bar
+          ctx.fillStyle = C.orange;
+          for (let i = 0; i < 95; i++) {
+            const hx = rowX + 520 + i * 7.8;
+            const n = hash1(i * 13.7 + Math.floor(t * 36));
+            const hh = 12 + Math.pow(n, 1.5) * 118;
+            ctx.globalAlpha = 0.35 + n * 0.65;
+            ctx.fillRect(hx, row.y + row.h / 2 - hh / 2, 3, hh);
+          }
+          ctx.globalAlpha = 1;
+
+          // Hot orange kinetic typography on rich black
+          const jx = (hash1(Math.floor(t * 45) + 3) - 0.5) * 5;
+          ctx.fillStyle = C.orange;
+          ctx.textBaseline = 'middle';
+          setFont(900, 142, FONT_SANS);
+          drawTrackedText(row.word, rowX + 34 + jx, row.y + row.h / 2 + 6, -6, 'left');
+        } else if (row.motion === 'static') {
+          // Sliced shear static glitch typography (pure Swiss cut-shift!)
+          const shear = (hash1(Math.floor(t * 34) + 11) - 0.5) * 22;
+          ctx.textBaseline = 'middle';
+          setFont(900, 142, FONT_SANS);
+
+          // Top half slice
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(rowX, row.y, rowW, row.h * 0.52);
+          ctx.clip();
+          ctx.fillStyle = C.ink;
+          drawTrackedText(row.word, rowX + 34 + shear * 0.5, row.y + row.h / 2 + 6, -6, 'left');
+          ctx.restore();
+
+          // Bottom half slice shifted oppositely
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(rowX, row.y + row.h * 0.52, rowW, row.h * 0.48);
+          ctx.clip();
+          ctx.fillStyle = C.ink;
+          drawTrackedText(row.word, rowX + 34 - shear * 0.6, row.y + row.h / 2 + 6, -6, 'left');
+          ctx.restore();
+
+          // Jagged black static interference bursts on right
+          ctx.fillStyle = C.ink;
+          for (let i = 0; i < 42; i++) {
+            const sx = rowX + 670 + i * 14;
+            const n = hash1(i * 7.3 + Math.floor(t * 40));
+            if (n > 0.38) {
+              ctx.fillRect(sx, row.y + 26 + n * 80, 9, 4 + n * 28);
+            }
+          }
+        } else if (row.motion === 'room') {
+          // Echo/reverb ghost trails fanning right + RT60 impulse decay tail!
+          ctx.textBaseline = 'middle';
+          setFont(900, 142, FONT_SANS);
+          const echoSpread = mapRange(activeAge, 0, 0.36, E.outExpo);
+          const ghosts = [
+            { dx: 240 * echoSpread, a: 0.14, col: C.orange },
+            { dx: 160 * echoSpread, a: 0.28, col: C.orange },
+            { dx: 80 * echoSpread, a: 0.48, col: C.paper }
+          ];
+          for (let g = 0; g < ghosts.length; g++) {
+            ctx.save();
+            ctx.globalAlpha = ghosts[g].a;
+            ctx.fillStyle = ghosts[g].col;
+            drawTrackedText(row.word, rowX + 34 + ghosts[g].dx, row.y + row.h / 2 + 6, -6, 'left');
+            ctx.restore();
+          }
+          ctx.fillStyle = C.paper;
+          drawTrackedText(row.word, rowX + 34, row.y + row.h / 2 + 6, -6, 'left');
+
+          // Decaying RT60 room-reverb impulse bars on right
+          const tailStart = rowX + 740;
+          const tailBars = 48;
+          for (let b = 0; b < tailBars; b++) {
+            const u = b / (tailBars - 1);
+            const decay = Math.exp(-u * 2.8);
+            const flutter = 0.65 + 0.35 * Math.abs(Math.sin(t * 18 + b * 0.9));
+            const bh = 10 + decay * flutter * 108;
+            ctx.fillStyle = b % 3 === 0 ? C.orange : 'rgba(243, 239, 230, 0.45)';
+            ctx.globalAlpha = clamp(decay * 1.15, 0.08, 0.9);
+            ctx.fillRect(tailStart + b * 10.5, row.y + row.h / 2 - bh / 2, 4, bh);
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        // Right-side Swiss acoustic metadata inside each row
+        const tagCol = row.style === 'orange' || row.style === 'light' ? C.ink : C.paper;
+        const subCol = row.style === 'orange' ? 'rgba(17,17,16,0.72)' : (row.style === 'light' ? C.mutedLight : C.mutedDark);
+        ctx.textBaseline = 'middle';
+        setFont(700, 17, FONT_MONO);
+        ctx.fillStyle = tagCol;
+        drawTrackedText(row.tag, rowX + rowW - 32, row.y + row.h / 2 - 14, 2.0, 'right');
+        setFont(600, 15, FONT_MONO);
+        ctx.fillStyle = subCol;
+        drawTrackedText(`FLOOR ${row.db}`, rowX + rowW - 32, row.y + row.h / 2 + 16, 1.8, 'right');
+
+        ctx.restore();
+      }
+
+      // Right Column: Live Vertical Swiss dB Overload Meter (x = 1604..1840)
+      const meterP = mapRange(t, 0.78, 1.05, E.outExpo);
+      if (meterP > 0.01) {
+        const mx = 1604;
+        const my = 196;
+        const mw = 236;
+        const mh = 732;
+
+        ctx.save();
+        ctx.globalAlpha = meterP;
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(mx, my, mw, mh);
+
+        ctx.textBaseline = 'top';
+        setFont(700, 14, FONT_MONO);
+        ctx.fillStyle = C.mutedDark;
+        drawTrackedText('NOISE FLOOR', mx + 22, my + 24, 2.0, 'left');
+
+        // Climbing dB value as problems stack up
+        const level = clamp(
+          0.22 +
+          mapRange(t, 0.78, 1.0, E.outCubic) * 0.18 +
+          mapRange(t, 0.98, 1.2, E.outCubic) * 0.18 +
+          mapRange(t, 1.18, 1.4, E.outCubic) * 0.19 +
+          mapRange(t, 1.38, 1.62, E.outCubic) * 0.14 +
+          Math.sin(t * 42) * 0.03,
+          0.1, 0.96
+        );
+        const dbVal = lerp(-46.0, -17.4, level);
+
+        setFont(700, 40, FONT_MONO);
+        ctx.fillStyle = C.orange;
+        drawTrackedText(`${dbVal.toFixed(1)}`, mx + 22, my + 52, -1.0, 'left');
+        setFont(600, 15, FONT_MONO);
+        ctx.fillStyle = C.paper;
+        drawTrackedText('dBFS', mx + 162, my + 70, 1.4, 'left');
+
+        // Segmented vertical Swiss bar meter (28 crisp blocks)
+        const segs = 28;
+        const segX = mx + 24;
+        const segW = mw - 48;
+        const segBottom = my + mh - 64;
+        const segTop = my + 132;
+        const segSpan = segBottom - segTop;
+        const segH = (segSpan / segs) - 4;
+        const litSegs = Math.round(level * segs);
+
+        for (let s = 0; s < segs; s++) {
+          const sy = segBottom - (s + 1) * (segSpan / segs);
+          const isLit = s < litSegs;
+          if (isLit) {
+            ctx.fillStyle = s > segs * 0.58 ? C.orange : C.paper;
+          } else {
+            ctx.fillStyle = 'rgba(243, 239, 230, 0.1)';
+          }
+          ctx.fillRect(segX, sy, segW, segH);
+        }
+
+        // Bottom warning indicator
+        ctx.textBaseline = 'middle';
+        setFont(700, 13, FONT_MONO);
+        ctx.fillStyle = C.orange;
+        drawTrackedText('● CLIPPING NOISE', mx + 22, my + mh - 30, 1.4, 'left');
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    // --- PHASE 1C: Architectural Horizontal Flash Bar Morph into Editor (2.05s - 2.55s) ---
+    if (t >= 2.02) {
+      const openP = mapRange(t, 2.05, 2.55, E.inOutExpo);
+      const winX = 84;
+      const winW = W - 168;
+      const targetH = 928;
+      const curH = Math.max(6, targetH * openP);
+      const curY = 540 - curH / 2;
+
+      // Clip-reveal the incoming Hush Workstation directly inside the expanding black window!
+      ctx.save();
+      roundRectPath(winX, curY, winW, curH, 14);
+      ctx.clip();
+      renderEditorWorkstation(t, true);
+      ctx.restore();
+
+      // Hot orange energy hairline framing the opening mouth
+      const seamAlpha = 1 - mapRange(t, 2.28, 2.54, E.outCubic);
+      if (seamAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = seamAlpha;
+        ctx.strokeStyle = C.orange;
+        ctx.lineWidth = 3;
+        roundRectPath(winX, curY, winW, curH, 14);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    applyGrain(false, 0.9);
+  }
+
+  // =========================================================================
+  // ACT II: HUSH AUDIO EDITOR + CURSOR ENABLING NOISE REMOVAL (2.55s – 5.65s)
+  // =========================================================================
+  function renderEditorWorkstation(t, isMorphingIn = false) {
+    // Workstation dimensions (framed cleanly on tactile off-white)
+    const wx = 84;
+    const wy = 76;
+    const ww = W - 168; // 1752
+    const wh = 928;
+
+    // Tactile offset architectural shadow (only when not clipped during morph)
+    if (!isMorphingIn) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(17, 17, 16, 0.14)';
+      roundRectPath(wx + 14, wy + 16, ww, wh, 14);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Main workstation body (Rich Black)
+    ctx.save();
+    roundRectPath(wx, wy, ww, wh, 14);
+    ctx.fillStyle = C.ink;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+    ctx.clip();
+
+    // --- TIMING VARIABLES FOR ACT II ---
+    const clickT = 4.25;
+    const toggleP = mapRange(t, clickT, clickT + 0.24, E.outBack);
+    const dialP = mapRange(t, clickT + 0.02, clickT + 0.34, E.outQuart);
+    const hoverP = mapRange(t, 3.98, 4.16, E.outCubic) * (1 - mapRange(t, 4.60, 4.90, E.outCubic));
+
+    // Cleansing wipe beam sweeps across waveform right after toggle clicks ON!
+    const wipeStartT = 4.42;
+    const wipeEndT = 5.42;
+    const wipeRaw = mapRange(t, wipeStartT, wipeEndT, E.inOutCubic);
+    const isWiping = t >= wipeStartT && t <= wipeEndT + 0.18;
+    const isCleanDone = t > wipeEndT;
+
+    // Waveform bay geometry
+    const bayX = wx + 86;
+    const bayY = wy + 152;
+    const bayW = ww - 118; // 1634
+    const bayH = 548;
+
+    const cleanSplitX = t < wipeStartT
+      ? bayX - 10
+      : bayX + bayW * wipeRaw;
+
+    // -----------------------------------------------------------------------
+    // 1. TOP TOOLBAR (h = 96px)
+    // -----------------------------------------------------------------------
+    const tbH = 96;
+    ctx.fillStyle = C.inkPanel;
+    ctx.fillRect(wx, wy, ww, tbH);
+    ctx.strokeStyle = C.inkRule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wx, wy + tbH + 0.5);
+    ctx.lineTo(wx + ww, wy + tbH + 0.5);
+    ctx.stroke();
+
+    // Left: Mini Hush Emblem + Brand + Active File Pill
+    drawHushMark(wx + 48, wy + 48, 38, 1.0, t, false);
+    ctx.textBaseline = 'middle';
+    setFont(800, 26, FONT_SANS);
+    ctx.fillStyle = C.paper;
+    drawTrackedText('Hush', wx + 80, wy + 49, -1.2, 'left');
+
+    // Orange dot after Hush
+    const hW = measureTrackedText('Hush', -1.2);
+    ctx.fillStyle = C.orange;
+    ctx.fillRect(wx + 80 + hW + 2, wy + 52, 6, 6);
+
+    // File name pill
+    roundRectPath(wx + 190, wy + 26, 376, 44, 6);
+    ctx.fillStyle = 'rgba(243, 239, 230, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = C.inkRule;
+    ctx.stroke();
+
+    setFont(600, 14, FONT_MONO);
+    ctx.fillStyle = C.paper;
+    drawTrackedText('VOCAL_TAKE_04.WAV', wx + 208, wy + 48, 1.2, 'left');
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('48KHZ · MONO', wx + 548, wy + 48, 1.0, 'right');
+
+    // Center: Transport Timecode
+    const trackTime = Math.max(0, t - 2.30) * 1.45;
+    const trSec = Math.floor(trackTime);
+    const trMs = Math.floor((trackTime % 1) * 100);
+    const trLabel = `00:0${trSec}.${String(trMs).padStart(2, '0')}`;
+
+    roundRectPath(wx + 694, wy + 24, 212, 48, 6);
+    ctx.fillStyle = C.inkDeep;
+    ctx.fill();
+    ctx.strokeStyle = C.inkRule;
+    ctx.stroke();
+
+    // Green/Orange playing dot
+    ctx.beginPath();
+    ctx.arc(wx + 718, wy + 48, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = t >= clickT ? C.orange : C.paper;
+    ctx.fill();
+
+    setFont(700, 20, FONT_MONO);
+    ctx.fillStyle = C.paper;
+    drawTrackedText(trLabel, wx + 738, wy + 49, 1.5, 'left');
+
+    // Right: HERO INTERACTION CONTROL — "NOISE REMOVAL" MODULE
+    const ctrlX = wx + 1142;
+    const ctrlY = wy + 18;
+    const ctrlW = 580;
+    const ctrlH = 60;
+
+    roundRectPath(ctrlX, ctrlY, ctrlW, ctrlH, 10);
+    ctx.fillStyle = toggleP > 0.5
+      ? 'rgba(255, 72, 16, 0.12)'
+      : (hoverP > 0.01 ? `rgba(243, 239, 230, ${0.06 + hoverP * 0.05})` : 'rgba(243, 239, 230, 0.04)');
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = toggleP > 0.5
+      ? C.orange
+      : (hoverP > 0.01 ? `rgba(255, 72, 16, ${0.35 + hoverP * 0.55})` : C.inkRuleStrong);
+    ctx.stroke();
+
+    // Label
+    setFont(700, 15, FONT_MONO);
+    ctx.fillStyle = toggleP > 0.5 ? C.orange : C.paper;
+    drawTrackedText('HUSH NOISE REMOVAL', ctrlX + 22, ctrlY + 31, 1.8, 'left');
+
+    // Toggle Switch Pill (Target of cursor click!)
+    const swX = ctrlX + 298;
+    const swY = ctrlY + 13;
+    const swW = 92;
+    const swH = 34;
+
+    roundRectPath(swX, swY, swW, swH, 17);
+    ctx.fillStyle = toggleP > 0.35 ? C.orange : '#2B2926';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = toggleP > 0.35 ? C.orangeBright : (hoverP > 0.1 ? C.paper : 'rgba(243,239,230,0.22)');
+    ctx.stroke();
+
+    // OFF / ON micro text inside switch
+    setFont(800, 11, FONT_MONO);
+    ctx.textBaseline = 'middle';
+    if (toggleP < 0.5) {
+      ctx.fillStyle = C.mutedDark;
+      drawTrackedText('OFF', swX + swW - 14, swY + swH / 2 + 0.5, 1.2, 'right');
+    } else {
+      ctx.fillStyle = C.ink;
+      drawTrackedText('ON', swX + 16, swY + swH / 2 + 0.5, 1.2, 'left');
+    }
+
+    // Thumb knob with snappy spring slide
+    const knobTravel = swW - swH;
+    const knobX = swX + swH / 2 + clamp(toggleP, 0, 1.06) * knobTravel;
+    ctx.beginPath();
+    ctx.arc(knobX, swY + swH / 2, 12.5, 0, Math.PI * 2);
+    ctx.fillStyle = C.paper;
+    ctx.fill();
+
+    // Strength percentage meter & radial mini dial (0% -> 100%)
+    const dialCx = ctrlX + 432;
+    const dialCy = ctrlY + 30;
+    const dialR = 15;
+    ctx.beginPath();
+    ctx.arc(dialCx, dialCy, dialR, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(243, 239, 230, 0.16)';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    if (dialP > 0.01) {
+      ctx.beginPath();
+      ctx.arc(dialCx, dialCy, dialR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * dialP);
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
+    const pct = Math.round(dialP * 100);
+    setFont(700, 18, FONT_MONO);
+    ctx.fillStyle = dialP > 0.1 ? C.paper : C.mutedDark;
+    drawTrackedText(`${pct}%`, ctrlX + 556, ctrlY + 31, 0.8, 'right');
+
+    // -----------------------------------------------------------------------
+    // 2. TIME RULER & dB SCALE RAIL
+    // -----------------------------------------------------------------------
+    const rulerY = wy + tbH;
+    const rulerH = 44;
+    ctx.fillStyle = '#131211';
+    ctx.fillRect(wx, rulerY, ww, rulerH);
+    ctx.strokeStyle = C.inkRule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wx, rulerY + rulerH + 0.5);
+    ctx.lineTo(wx + ww, rulerY + rulerH + 0.5);
+    ctx.stroke();
+
+    // Time ticks along ruler
+    const totalSecs = 8;
+    ctx.textBaseline = 'middle';
+    setFont(500, 12, FONT_MONO);
+    for (let s = 0; s <= totalSecs * 4; s++) {
+      const u = s / (totalSecs * 4);
+      const tx = bayX + u * bayW;
+      const isMajor = s % 4 === 0;
+      const isLast = s === totalSecs * 4;
+      ctx.strokeStyle = isMajor ? 'rgba(243,239,230,0.3)' : 'rgba(243,239,230,0.12)';
+      ctx.beginPath();
+      ctx.moveTo(tx + 0.5, rulerY + (isMajor ? 24 : 34));
+      ctx.lineTo(tx + 0.5, rulerY + rulerH);
+      ctx.stroke();
+      if (isMajor) {
+        ctx.fillStyle = C.mutedDark;
+        if (isLast) {
+          drawTrackedText(`00:0${s / 4}`, tx - 8, rulerY + 18, 1.0, 'right');
+        } else {
+          drawTrackedText(`00:0${s / 4}`, tx + 6, rulerY + 18, 1.0, 'left');
+        }
+      }
+    }
+
+    // Left dB Scale Rail
+    ctx.fillStyle = '#131211';
+    ctx.fillRect(wx, bayY - 12, 86, bayH + 24);
+    ctx.strokeStyle = C.inkRule;
+    ctx.beginPath();
+    ctx.moveTo(wx + 86.5, rulerY);
+    ctx.lineTo(wx + 86.5, bayY + bayH + 12);
+    ctx.stroke();
+
+    const dbLabels = [
+      { label: '0 dB', frac: 0.08 },
+      { label: '-6', frac: 0.22 },
+      { label: '-18', frac: 0.36 },
+      { label: '-∞', frac: 0.50 },
+      { label: '-18', frac: 0.64 },
+      { label: '-6', frac: 0.78 },
+      { label: '0 dB', frac: 0.92 }
+    ];
+    setFont(500, 11, FONT_MONO);
+    for (let i = 0; i < dbLabels.length; i++) {
+      const ly = bayY + dbLabels[i].frac * bayH;
+      ctx.fillStyle = dbLabels[i].label === '-∞' ? C.paper : C.mutedDark;
+      drawTrackedText(dbLabels[i].label, wx + 72, ly, 0.8, 'right');
+
+      // Subtle horizontal guide across waveform bay
+      ctx.strokeStyle = dbLabels[i].label === '-∞' ? 'rgba(243,239,230,0.14)' : 'rgba(243,239,230,0.05)';
+      ctx.beginPath();
+      ctx.moveTo(bayX, ly + 0.5);
+      ctx.lineTo(bayX + bayW, ly + 0.5);
+      ctx.stroke();
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. MAIN WAVEFORM BAY
+    // -----------------------------------------------------------------------
+    ctx.fillStyle = C.inkBay;
+    ctx.fillRect(bayX, bayY, bayW, bayH);
+
+    // Subtle vertical beat dividers
+    ctx.strokeStyle = 'rgba(243, 239, 230, 0.045)';
+    for (let s = 1; s < totalSecs; s++) {
+      const gx = bayX + (s / totalSecs) * bayW + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, bayY);
+      ctx.lineTo(gx, bayY + bayH);
+      ctx.stroke();
+    }
+
+    // Live playhead position across waveform
+    const playheadU = clamp(mapRange(t, 2.35, 5.85, E.linear), 0.03, 0.96);
+
+    // Render the high-res speech + ambient noise waveform
+    drawWaveformLayer({
+      x: bayX,
+      y: bayY,
+      w: bayW,
+      h: bayH,
+      t,
+      mode: 'editor',
+      cleanSplitX,
+      cleanTransitionW: 85,
+      playheadU
+    });
+
+    // Editorial callout on Silence Gap 1 ("HUM + HISS · -21.4 dB") before beam wipes it
+    const gap1X = bayX + 0.358 * bayW;
+    const gapCalloutAlpha =
+      mapRange(t, 2.68, 2.95, E.outCubic) *
+      (1 - mapRange(cleanSplitX, gap1X - 40, gap1X + 20, E.linear));
+
+    if (gapCalloutAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = gapCalloutAlpha;
+      const cy = bayY + bayH / 2;
+      // Bracket highlighting noisy silence gap
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(gap1X - 68, cy - 86);
+      ctx.lineTo(gap1X - 68, cy - 102);
+      ctx.lineTo(gap1X + 68, cy - 102);
+      ctx.lineTo(gap1X + 68, cy - 86);
+      ctx.moveTo(gap1X, cy - 102);
+      ctx.lineTo(gap1X, cy - 128);
+      ctx.stroke();
+
+      roundRectPath(gap1X - 118, cy - 166, 236, 36, 4);
+      ctx.fillStyle = C.orange;
+      ctx.fill();
+      setFont(800, 13, FONT_MONO);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = C.ink;
+      drawTrackedText('AMBIENT NOISE -21.4 dB', gap1X, cy - 148, 1.0, 'center');
+      ctx.restore();
+    }
+
+    // Post-cleanse confirmation callout on Gap 1 ("SILENCE LOCKED -96 dB")
+    const cleanCalloutAlpha =
+      mapRange(cleanSplitX, gap1X + 30, gap1X + 140, E.outCubic);
+    if (cleanCalloutAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = cleanCalloutAlpha;
+      const cy = bayY + bayH / 2;
+      ctx.strokeStyle = 'rgba(243, 239, 230, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(gap1X - 68, cy - 34);
+      ctx.lineTo(gap1X - 68, cy - 48);
+      ctx.lineTo(gap1X + 68, cy - 48);
+      ctx.lineTo(gap1X + 68, cy - 34);
+      ctx.moveTo(gap1X, cy - 48);
+      ctx.lineTo(gap1X, cy - 78);
+      ctx.stroke();
+
+      roundRectPath(gap1X - 114, cy - 116, 228, 36, 4);
+      ctx.fillStyle = C.paper;
+      ctx.fill();
+      setFont(800, 13, FONT_MONO);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = C.ink;
+      drawTrackedText('PURE SILENCE · -96 dB', gap1X, cy - 98, 1.0, 'center');
+      ctx.restore();
+    }
+
+    // --- BLAZING HOT-ORANGE ACOUSTIC CLEANSE BEAM (4.42s -> 5.42s) ---
+    if (isWiping) {
+      const beamAlpha = 1 - mapRange(t, wipeEndT - 0.04, wipeEndT + 0.16, E.outCubic);
+      ctx.save();
+      ctx.globalAlpha = beamAlpha;
+
+      // Trailing luminous aura behind beam
+      const grad = ctx.createLinearGradient(cleanSplitX - 150, 0, cleanSplitX + 26, 0);
+      grad.addColorStop(0, 'rgba(255, 72, 16, 0.0)');
+      grad.addColorStop(0.75, 'rgba(255, 72, 16, 0.24)');
+      grad.addColorStop(0.95, 'rgba(255, 107, 61, 0.52)');
+      grad.addColorStop(1, 'rgba(255, 72, 16, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(cleanSplitX - 150, bayY, 176, bayH);
+
+      // Razor-sharp core beam line
+      ctx.fillStyle = C.orangeBright;
+      ctx.fillRect(cleanSplitX - 2, bayY, 4, bayH);
+      ctx.fillStyle = '#FFF5EE';
+      ctx.fillRect(cleanSplitX - 0.75, bayY, 1.5, bayH);
+
+      // Top beam badge: "HUSH PASS"
+      const badgeX = clamp(cleanSplitX - 54, bayX + 8, bayX + bayW - 116);
+      roundRectPath(badgeX, bayY + 14, 108, 28, 4);
+      ctx.fillStyle = C.orange;
+      ctx.fill();
+      setFont(800, 12, FONT_MONO);
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = C.ink;
+      drawTrackedText('HUSH PASS', badgeX + 54, bayY + 28.5, 1.2, 'center');
+
+      // Deterministic dissolving noise dust particles trailing behind beam
+      for (let p = 0; p < wipeParticles.length; p++) {
+        const pt = wipeParticles[p];
+        const ptX0 = bayX + pt.u * bayW;
+        if (cleanSplitX > ptX0) {
+          const age = (cleanSplitX - ptX0) / (bayW * 0.28);
+          if (age < pt.life * 2.2) {
+            const k = clamp(age / (pt.life * 2.2), 0, 1);
+            const px = ptX0 + pt.vx * k;
+            const py = bayY + bayH / 2 + pt.yOff + pt.vy * k;
+            const sz = pt.size * (1 - k);
+            ctx.fillStyle = `rgba(255, 72, 16, ${(1 - k) * 0.85})`;
+            ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+          }
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Playhead vertical hairline
+    const phX = bayX + playheadU * bayW;
+    ctx.strokeStyle = 'rgba(243, 239, 230, 0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(phX + 0.5, rulerY + 24);
+    ctx.lineTo(phX + 0.5, bayY + bayH);
+    ctx.stroke();
+
+    // Playhead diamond cap in ruler
+    ctx.fillStyle = C.orange;
+    ctx.beginPath();
+    ctx.moveTo(phX, rulerY + 44);
+    ctx.lineTo(phX - 7, rulerY + 32);
+    ctx.lineTo(phX + 7, rulerY + 32);
+    ctx.closePath();
+    ctx.fill();
+
+    // -----------------------------------------------------------------------
+    // 4. BOTTOM TELEMETRY STRIP (h = 216px)
+    // -----------------------------------------------------------------------
+    const botY = bayY + bayH + 12;
+    const botH = wy + wh - botY;
+    ctx.fillStyle = C.inkPanel;
+    ctx.fillRect(wx, botY, ww, botH);
+    ctx.strokeStyle = C.inkRule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wx, botY + 0.5);
+    ctx.lineTo(wx + ww, botY + 0.5);
+    ctx.stroke();
+
+    // Three precision Swiss telemetry columns
+    const col1X = wx + 36;
+    const col2X = wx + 560;
+    const col3X = wx + 1220;
+
+    // Column dividers
+    ctx.beginPath();
+    ctx.moveTo(col2X - 36, botY + 24);
+    ctx.lineTo(col2X - 36, wy + wh - 24);
+    ctx.moveTo(col3X - 36, botY + 24);
+    ctx.lineTo(col3X - 36, wy + wh - 24);
+    ctx.stroke();
+
+    // --- Column 1: NOISE FLOOR METER ---
+    const liveFloorDb = lerp(-21.4 + Math.sin(t * 19) * 0.4, -96.0, wipeRaw);
+    ctx.textBaseline = 'top';
+    setFont(600, 13, FONT_MONO);
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('MEASURED NOISE FLOOR', col1X, botY + 26, 2.0, 'left');
+
+    setFont(800, 56, FONT_MONO);
+    ctx.fillStyle = wipeRaw > 0.65 ? C.paper : C.orange;
+    drawTrackedText(`${liveFloorDb.toFixed(1)}`, col1X, botY + 54, -2.0, 'left');
+    setFont(600, 18, FONT_MONO);
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('dBFS', col1X + 210, botY + 86, 1.5, 'left');
+
+    // Horizontal segmented noise-floor gauge
+    const gSegs = 24;
+    const gLit = Math.round(lerp(18, 1, wipeRaw));
+    for (let i = 0; i < gSegs; i++) {
+      const gx = col1X + i * 19;
+      ctx.fillStyle = i < gLit
+        ? (wipeRaw > 0.65 ? C.paper : (i > 10 ? C.orange : C.paper))
+        : 'rgba(243, 239, 230, 0.1)';
+      ctx.fillRect(gx, botY + 136, 13, 24);
+    }
+
+    // --- Column 2: 32-BAND REAL-TIME NOISE SPECTRUM ---
+    setFont(600, 13, FONT_MONO);
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('SPECTRAL FLOOR  (60 HZ — 16 KHZ)', col2X, botY + 26, 2.0, 'left');
+
+    const bands = 32;
+    const specW = 590;
+    const specBaseY = botY + 160;
+    const specMaxH = 98;
+    const bandStep = specW / bands;
+
+    for (let b = 0; b < bands; b++) {
+      const u = b / (bands - 1);
+      // Low 60Hz hum hump + high 12kHz hiss shelf (wiped cleanly by Hush!)
+      const humEnergy = Math.exp(-Math.pow(u / 0.16, 2)) * 0.78;
+      const hissEnergy = Math.pow(u, 2.2) * 0.62;
+      const broadband = 0.24 + 0.16 * Math.sin(t * 22 + b * 1.1);
+      const noiseEnergy = (humEnergy + hissEnergy + broadband) * (1 - wipeRaw);
+
+      // Clean vocal mid-range formants (250Hz - 3.5kHz) preserved!
+      const voiceEnergy = Math.exp(-Math.pow((u - 0.34) / 0.19, 2)) *
+        (0.42 + 0.32 * Math.abs(Math.sin(t * 9.5 + b * 0.55)));
+
+      const totalH = clamp((voiceEnergy + noiseEnergy) * specMaxH, 3, specMaxH);
+      const voiceH = clamp(voiceEnergy * specMaxH, 2, specMaxH);
+      const bx = col2X + b * bandStep;
+      const bw = bandStep * 0.62;
+
+      // Draw noisy excess in hot orange
+      if (noiseEnergy > 0.02) {
+        ctx.fillStyle = C.orange;
+        ctx.fillRect(bx, specBaseY - totalH, bw, totalH);
+      }
+      // Draw preserved vocal formant core in crisp off-white
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(bx, specBaseY - voiceH, bw, voiceH);
+    }
+
+    // --- Column 3: SIGNAL STATUS & DELTA ---
+    setFont(600, 13, FONT_MONO);
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('ENGINE STATUS', col3X, botY + 26, 2.0, 'left');
+
+    const statusClean = isCleanDone || wipeRaw > 0.78;
+    roundRectPath(col3X, botY + 58, 486, 52, 6);
+    ctx.fillStyle = statusClean ? C.paper : 'rgba(255, 72, 16, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = statusClean ? C.paper : C.orange;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    setFont(800, 16, FONT_MONO);
+    ctx.fillStyle = statusClean ? C.ink : C.orange;
+    const statusText = statusClean
+      ? '✓  HUSH ACTIVE · STUDIO CLEAN'
+      : (t >= clickT ? '▶  ISOLATING VOICE SIGNAL...' : '●  RAW INPUT · NOISE DETECTED');
+    drawTrackedText(statusText, col3X + 20, botY + 84.5, 1.4, 'left');
+
+    // Noise removed delta counter
+    const removedDb = lerp(0, 74.6, wipeRaw);
+    ctx.textBaseline = 'top';
+    setFont(600, 14, FONT_MONO);
+    ctx.fillStyle = C.mutedDark;
+    drawTrackedText('NOISE ATTENUATION', col3X, botY + 132, 1.6, 'left');
+    setFont(700, 18, FONT_MONO);
+    ctx.fillStyle = wipeRaw > 0.05 ? C.orange : C.mutedDark;
+    drawTrackedText(`-${removedDb.toFixed(1)} dB`, col3X + 486, botY + 130, 1.0, 'right');
+
+    // -----------------------------------------------------------------------
+    // 5. CLICK RIPPLE ON TOGGLE SWITCH (4.25s -> 4.80s)
+    // -----------------------------------------------------------------------
+    const rippleOriginX = swX + swW * 0.56;
+    const rippleOriginY = swY + swH * 0.5;
+    if (t >= clickT && t < clickT + 0.58) {
+      const rp = mapRange(t, clickT, clickT + 0.56, E.outExpo);
+      const rAlpha = 1 - mapRange(t, clickT + 0.08, clickT + 0.56, E.outCubic);
+      ctx.save();
+      ctx.globalAlpha = rAlpha;
+
+      // Primary hot orange ring
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 3 * (1 - rp * 0.65);
+      ctx.beginPath();
+      ctx.arc(rippleOriginX, rippleOriginY, 18 + rp * 74, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Secondary crisp Swiss ping ticks
+      ctx.strokeStyle = C.paper;
+      ctx.lineWidth = 2;
+      const tickR1 = 22 + rp * 54;
+      const tickR2 = tickR1 + 12 * (1 - rp * 0.5);
+      for (let a = 0; a < 4; a++) {
+        const ang = (a * Math.PI) / 2 + Math.PI / 4;
+        ctx.beginPath();
+        ctx.moveTo(rippleOriginX + Math.cos(ang) * tickR1, rippleOriginY + Math.sin(ang) * tickR1);
+        ctx.lineTo(rippleOriginX + Math.cos(ang) * tickR2, rippleOriginY + Math.sin(ang) * tickR2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end workstation clip
+
+    // -----------------------------------------------------------------------
+    // 6. CURSOR CHOREOGRAPHY (Drawn above workstation frame!)
+    // -----------------------------------------------------------------------
+    if (!isMorphingIn && t >= 3.30 && t <= 5.25) {
+      const targetX = wx + 1142 + 298 + 58; // crisp center-right on toggle pill
+      const targetY = wy + 18 + 13 + 20;
+
+      let curX = targetX;
+      let curY = targetY;
+      let curAlpha = 1;
+      let pressScale = 1;
+
+      if (t < 4.10) {
+        // Natural human Bezier entry from lower-right
+        const u = mapRange(t, 3.35, 4.10, E.inOutCubic);
+        curX = cubicBezier(1780, 1710, 1520, targetX, u);
+        curY = cubicBezier(890, 620, 290, targetY, u);
+        curAlpha = mapRange(t, 3.35, 3.55, E.outCubic);
+      } else if (t < 4.58) {
+        // Subtle settled hover + crisp press click at 4.25s
+        const settle = Math.sin((t - 4.10) * 6) * 1.2;
+        curX = targetX + settle * 0.5;
+        curY = targetY + settle * 0.4;
+        if (t >= 4.22 && t <= 4.44) {
+          const clickEnv = Math.sin(mapRange(t, 4.22, 4.44, E.linear) * Math.PI);
+          pressScale = 1 - 0.16 * clickEnv;
+        }
+      } else {
+        // Graceful exit away from toolbar so clean UI shines
+        const u = mapRange(t, 4.58, 5.18, E.inOutCubic);
+        curX = cubicBezier(targetX, targetX + 90, 1820, 1960, u);
+        curY = cubicBezier(targetY, targetY + 130, 380, 460, u);
+        curAlpha = 1 - mapRange(t, 4.92, 5.18, E.outCubic);
+      }
+
+      drawCursor(curX, curY, pressScale, curAlpha);
+    }
+  }
+
+  function renderAct2(t) {
+    // Tactile off-white gallery mat behind Hush workstation
+    ctx.fillStyle = C.paper;
+    ctx.fillRect(0, 0, W, H);
+    drawSwissGrid(false, 0.72);
+    drawEditorialChrome(t, '02 / HUSH WORKSTATION', false, 1, t >= 4.25);
+
+    renderEditorWorkstation(t, false);
+    applyGrain(false, 0.65);
+  }
+
+  // =========================================================================
+  // ACT III: CLEAR VISUAL BEFORE / AFTER COMPARISON (5.65s – 8.05s)
+  // =========================================================================
+  function renderAct3(t) {
+    // Architectural transition from Editor into full-bleed 1920x1080 Before/After
+    const introP = mapRange(t, 5.65, 6.02, E.outExpo);
+    const collapseP = mapRange(t, 7.62, 8.05, E.inOutQuint);
+
+    // Split curtain choreography:
+    // 5.65-6.08: settles cleanly at 50% (x=960)
+    // 6.08-6.65: glides right to 74% (spotlight noisy silence gap!)
+    // 6.65-7.55: sweeps decisively left to 16% (revealing massive clean AFTER!)
+    // 7.55-7.92: completes sweep to 0% (pure clean black canvas for Act IV)
+    let splitFrac = 0.50;
+    if (t < 6.08) {
+      splitFrac = lerp(0.0, 0.50, mapRange(t, 5.65, 6.04, E.outExpo));
+    } else if (t < 6.66) {
+      splitFrac = lerp(0.50, 0.73, mapRange(t, 6.14, 6.64, E.inOutCubic));
+    } else if (t < 7.55) {
+      splitFrac = lerp(0.73, 0.16, mapRange(t, 6.68, 7.52, E.inOutQuint));
+    } else {
+      splitFrac = lerp(0.16, 0.0, mapRange(t, 7.55, 7.90, E.inOutExpo));
+    }
+
+    const splitX = Math.round(splitFrac * W);
+
+    // Zoomed waveform window focusing tightly on Phrase 1 + Silence Gap 1 + Phrase 2 + Gap 2
+    const wfX = 80;
+    const wfW = W - 160;
+    const wfY = 278;
+    const wfH = 524;
+    const vScale = lerp(1.0, 0.0, collapseP);
+
+    // -----------------------------------------------------------------------
+    // RIGHT HALF (FULL LAYER FIRST): AFTER — RICH BLACK, PURE STUDIO SILENCE
+    // -----------------------------------------------------------------------
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    drawSwissGrid(true, 1 - collapseP * 0.45);
+
+    // AFTER Waveform (pure off-white, zero noise!)
+    if (vScale > 0.008) {
+      drawWaveformLayer({
+        x: wfX,
+        y: wfY,
+        w: wfW,
+        h: wfH,
+        t,
+        mode: 'after',
+        zoomStart: 0.16,
+        zoomEnd: 0.78,
+        verticalScale: vScale
+      });
+    }
+
+    // Center acoustic hairline that remains taut during collapse into Act IV!
+    if (collapseP > 0.02) {
+      ctx.save();
+      const lineW = lerp(wfW, 640, collapseP);
+      ctx.strokeStyle = collapseP > 0.65 ? C.orange : C.paper;
+      ctx.lineWidth = lerp(1.5, 3, collapseP);
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - lineW / 2, 540);
+      ctx.lineTo(W / 2 + lineW / 2, 540);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // AFTER Editorial Typography (Right Side)
+    const labelFade = introP * (1 - mapRange(t, 7.55, 7.88, E.outCubic));
+    if (labelFade > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = labelFade;
+
+      ctx.textBaseline = 'top';
+      setFont(700, 15, FONT_MONO);
+      ctx.fillStyle = C.orange;
+      drawTrackedText('02 / HUSH PROCESSED', W - 96, 108, 2.4, 'right');
+
+      setFont(900, 108, FONT_SANS);
+      ctx.fillStyle = C.paper;
+      drawTrackedText('AFTER', W - 96, 134, -4.5, 'right');
+
+      // AFTER Metric Pill
+      roundRectPath(W - 418, 256, 322, 42, 4);
+      ctx.fillStyle = C.orange;
+      ctx.fill();
+      ctx.textBaseline = 'middle';
+      setFont(800, 15, FONT_MONO);
+      ctx.fillStyle = C.ink;
+      drawTrackedText('NOISE FLOOR  -96.0 dB', W - 257, 277.5, 1.2, 'center');
+
+      // Bottom-Right Summary Spec
+      ctx.textBaseline = 'bottom';
+      setFont(700, 16, FONT_MONO);
+      ctx.fillStyle = C.paper;
+      drawTrackedText('PURE VOCAL · ZERO HUM · ZERO HISS', W - 96, H - 122, 1.8, 'right');
+
+      setFont(800, 38, FONT_MONO);
+      ctx.fillStyle = C.orange;
+      const dbStr = '-74.6 dB';
+      const dbStrW = drawTrackedText(dbStr, W - 96, H - 156, -1.0, 'right');
+      setFont(600, 14, FONT_MONO);
+      ctx.fillStyle = C.mutedDark;
+      drawTrackedText('NOISE REMOVED', W - 96 - dbStrW - 22, H - 161, 2.0, 'right');
+
+      ctx.restore();
+    }
+
+    // -----------------------------------------------------------------------
+    // LEFT HALF (CLIPPED TO 0 .. splitX): BEFORE — TACTILE OFF-WHITE + ORANGE NOISE
+    // -----------------------------------------------------------------------
+    if (splitX > 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, H);
+      ctx.clip();
+
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+      drawSwissGrid(false, 1);
+
+      // BEFORE Waveform (identical alignment, heavy orange noise floor!)
+      if (vScale > 0.008) {
+        drawWaveformLayer({
+          x: wfX,
+          y: wfY,
+          w: wfW,
+          h: wfH,
+          t,
+          mode: 'before',
+          zoomStart: 0.16,
+          zoomEnd: 0.78,
+          verticalScale: vScale
+        });
+      }
+
+      // BEFORE Editorial Typography (Left Side)
+      if (labelFade > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = labelFade;
+
+        ctx.textBaseline = 'top';
+        setFont(700, 15, FONT_MONO);
+        ctx.fillStyle = C.mutedLight;
+        drawTrackedText('01 / RAW RECORDING', 96, 108, 2.4, 'left');
+
+        setFont(900, 108, FONT_SANS);
+        ctx.fillStyle = C.ink;
+        drawTrackedText('BEFORE', 96, 134, -4.5, 'left');
+
+        // BEFORE Metric Pill
+        roundRectPath(96, 256, 322, 42, 4);
+        ctx.fillStyle = C.ink;
+        ctx.fill();
+        ctx.textBaseline = 'middle';
+        setFont(800, 15, FONT_MONO);
+        ctx.fillStyle = C.orange;
+        drawTrackedText('NOISE FLOOR  -21.4 dB', 257, 277.5, 1.2, 'center');
+
+        // Bottom-Left Summary Spec
+        ctx.textBaseline = 'bottom';
+        setFont(700, 16, FONT_MONO);
+        ctx.fillStyle = C.ink;
+        drawTrackedText('60 HZ HUM · PREAMP HISS · ROOM ECHO', 96, H - 122, 1.6, 'left');
+
+        setFont(800, 38, FONT_MONO);
+        ctx.fillStyle = C.orange;
+        drawTrackedText('UNUSABLE', 96, H - 156, -1.0, 'left');
+        ctx.restore();
+      }
+
+      // Light-side editorial chrome inside clip
+      drawEditorialChrome(t, '03 / BEFORE · AFTER', false, 1 - collapseP, true);
+      applyGrain(false, 0.85);
+      ctx.restore();
+    }
+
+    // Dark-side editorial chrome outside left clip
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(splitX, 0, W - splitX, H);
+    ctx.clip();
+    drawEditorialChrome(t, '03 / BEFORE · AFTER', true, 1 - collapseP * 0.8, true);
+    applyGrain(true, 0.85);
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // HOT ORANGE SWISS SPLIT CURTAIN HANDLE (x = splitX)
+    // Framed cleanly inside the editorial chrome rails (y = 64 .. H - 64)
+    // -----------------------------------------------------------------------
+    if (splitX > 2 && splitX < W - 2) {
+      ctx.save();
+      const barTop = 64;
+      const barBot = H - 64;
+
+      // Subtle drop shadow cast onto dark side
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillRect(splitX + 2, barTop, 12, barBot - barTop);
+
+      // Blazing vertical Hot Orange Swiss divider
+      ctx.fillStyle = C.orange;
+      ctx.fillRect(splitX - 2.5, barTop, 5, barBot - barTop);
+
+      // Clean Swiss endpoint ticks at header/footer rails
+      ctx.fillStyle = C.orange;
+      ctx.fillRect(splitX - 10, barTop - 2, 20, 4);
+      ctx.fillRect(splitX - 10, barBot - 2, 20, 4);
+
+      // Geometric Swiss Split Handle at y = 540
+      const hw = 64;
+      const hh = 64;
+      roundRectPath(splitX - hw / 2, 540 - hh / 2, hw, hh, 32);
+      ctx.fillStyle = C.orange;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = C.ink;
+      ctx.stroke();
+
+      // Left / Right Swiss chevron arrows inside handle
+      ctx.strokeStyle = C.ink;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      ctx.beginPath();
+      // Left arrow
+      ctx.moveTo(splitX - 10, 540 - 8);
+      ctx.lineTo(splitX - 18, 540);
+      ctx.lineTo(splitX - 10, 540 + 8);
+      // Right arrow
+      ctx.moveTo(splitX + 10, 540 - 8);
+      ctx.lineTo(splitX + 18, 540);
+      ctx.lineTo(splitX + 10, 540 + 8);
+      ctx.stroke();
+
+      // Compact A | B tag near bottom of divider
+      roundRectPath(splitX - 38, H - 106, 76, 28, 4);
+      ctx.fillStyle = C.ink;
+      ctx.fill();
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.textBaseline = 'middle';
+      setFont(700, 12, FONT_MONO);
+      ctx.fillStyle = C.paper;
+      drawTrackedText('A | B', splitX, H - 91.5, 1.4, 'center');
+
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // ACT IV: CONFIDENT BRAND LOCKUP (8.05s – 10.00s)
+  // =========================================================================
+  function renderAct4(t) {
+    // Rich Ink Black editorial backdrop
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+
+    const gridP = mapRange(t, 8.05, 8.55, E.outQuart);
+    drawSwissGrid(true, 0.78 * gridP);
+
+    // Subtle warm ambient spotlight behind lockup (ultra-restrained Swiss depth)
+    const glowP = mapRange(t, 8.10, 8.70, E.outCubic);
+    if (glowP > 0.01) {
+      const grad = ctx.createRadialGradient(W / 2, 470, 40, W / 2, 470, 740);
+      grad.addColorStop(0, `rgba(255, 72, 16, ${0.075 * glowP})`);
+      grad.addColorStop(1, 'rgba(255, 72, 16, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Lockup geometry (cap-height & baseline aligned Swiss architectural lockup)
+    const wordBaselineY = 532;
+    const markSize = 152; // Exact optical match to 212px Helvetica cap-height (~152px)
+    const gapBetween = 48;
+
+    setFont(800, 212, FONT_SANS);
+    const wordW = measureTrackedText('Hush', -9.5);
+    const dotSize = 34;
+    const dotGap = 14;
+    const totalLockW = markSize + gapBetween + wordW + dotGap + dotSize;
+    const startX = Math.round((W - totalLockW) / 2);
+
+    // 1. Acoustic hairline spark unfolding into the Hush Monolith Mark
+    const markOpenP = mapRange(t, 8.05, 8.48, E.outExpo);
+    const markMorphP = mapRange(t, 8.10, 8.68, E.outQuint);
+    const markCx = startX + markSize / 2;
+    const markCy = wordBaselineY - markSize / 2;
+
+    // Brief horizontal silence-line handoff from Act III
+    const handoffFade = 1 - mapRange(t, 8.05, 8.32, E.outCubic);
+    if (handoffFade > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = handoffFade;
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 3;
+      const hw = lerp(640, markSize, 1 - handoffFade);
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - hw / 2, 540);
+      ctx.lineTo(W / 2 + hw / 2, 540);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (markOpenP > 0.01) {
+      ctx.save();
+      ctx.translate(markCx, markCy);
+      ctx.scale(markOpenP, lerp(0.12, 1.0, markOpenP));
+      drawHushMark(0, 0, markSize, markMorphP, t, false);
+      ctx.restore();
+    }
+
+    // 2. Monumental Swiss Wordmark: "Hush."
+    const wordP = mapRange(t, 8.16, 8.62, E.swissSnap);
+    const wordX = startX + markSize + gapBetween;
+
+    ctx.fillStyle = C.paper;
+    ctx.textBaseline = 'alphabetic';
+    setFont(800, 212, FONT_SANS);
+    drawMaskedTrackedText('Hush', wordX, wordBaselineY, -9.5, 'left', wordP, 1, 240);
+
+    // Crisp Hot Orange Swiss Square Period "." (flush to alphabetic baseline)
+    const dotP = mapRange(t, 8.38, 8.70, E.outBack);
+    if (dotP > 0.01) {
+      ctx.save();
+      const dx = wordX + wordW + dotGap + dotSize / 2;
+      const dy = wordBaselineY - dotSize / 2;
+      ctx.translate(dx, dy);
+      ctx.scale(dotP, dotP);
+      ctx.fillStyle = C.orange;
+      ctx.fillRect(-dotSize / 2, -dotSize / 2, dotSize, dotSize);
+      ctx.restore();
+    }
+
+    // 3. Structural Swiss Rule & Tagline Lockup
+    const ruleP = mapRange(t, 8.36, 8.76, E.outExpo);
+    const ruleX = startX;
+    const ruleY = wordBaselineY + 66;
+    const ruleW = totalLockW;
+
+    ctx.strokeStyle = C.inkRuleStrong;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ruleX, ruleY);
+    ctx.lineTo(ruleX + ruleW * ruleP, ruleY);
+    ctx.stroke();
+
+    // Hot orange leading accent segment on left of rule
+    if (ruleP > 0.05) {
+      ctx.strokeStyle = C.orange;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ruleX, ruleY);
+      ctx.lineTo(ruleX + markSize * Math.min(1, ruleP * 1.4), ruleY);
+      ctx.stroke();
+    }
+
+    const tagP = mapRange(t, 8.48, 8.86, E.outQuart);
+    if (tagP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = tagP;
+      const tagY = ruleY + 52;
+
+      ctx.textBaseline = 'alphabetic';
+      setFont(700, 30, FONT_SANS);
+      ctx.fillStyle = C.paper;
+      drawMaskedTrackedText('STUDIO SILENCE. ONE CLICK.', ruleX, tagY, 2.8, 'left', tagP, 1, 54);
+
+      setFont(700, 28, FONT_MONO);
+      ctx.fillStyle = C.orange;
+      drawMaskedTrackedText('HUSH.AUDIO', ruleX + ruleW, tagY, 2.4, 'right', tagP, 1, 54);
+      ctx.restore();
+    }
+
+    // 4. Refined Swiss Release Metadata Pill Bar
+    const metaP = mapRange(t, 8.62, 8.95, E.outCubic);
+    if (metaP > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = metaP;
+      const metaY = ruleY + 114;
+      ctx.textBaseline = 'middle';
+      setFont(600, 14, FONT_MONO);
+      ctx.fillStyle = C.mutedDark;
+      drawTrackedText('REAL-TIME NEURAL NOISE REMOVAL   ·   MACOS / WINDOWS   ·   AU / VST3 / AAX', W / 2, metaY, 2.0, 'center');
+      ctx.restore();
+    }
+
+    // Top & Bottom Editorial Chrome
+    drawEditorialChrome(t, '04 / HUSH AUDIO', true, mapRange(t, 8.20, 8.65, E.outCubic), true);
+
+    applyGrain(true, 0.9);
+  }
+
+  // =========================================================================
+  // MASTER PURE DETERMINISTIC FRAME RENDERER: render(t)
+  // =========================================================================
+  function render(t) {
+    const time = clamp(t, 0, DURATION);
+
+    if (time < 2.55) {
+      renderAct1(time);
+    } else if (time < 5.65) {
+      renderAct2(time);
+    } else if (time < 8.05) {
+      renderAct3(time);
+    } else {
+      renderAct4(time);
+    }
+  }
+
+  // =========================================================================
+  // PLAYBACK ENGINE + DETERMINISTIC window.seek(seconds)
+  // =========================================================================
+  let frozen = false;
+  let currentTime = 0;
+  let startPerf = null;
+  let rafId = null;
+
+  function tick(now) {
+    if (frozen) return;
+    if (startPerf === null) startPerf = now - currentTime * 1000;
+    const elapsed = ((now - startPerf) / 1000) % DURATION;
+    currentTime = elapsed < 0 ? elapsed + DURATION : elapsed;
+    render(currentTime);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    frozen = false;
+    startPerf = null;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // Public deterministic timeline capture API
+  window.seek = function seek(seconds) {
+    frozen = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const n = Number(seconds);
+    currentTime = Number.isFinite(n) ? clamp(n, 0, DURATION) : 0;
+    render(currentTime);
+    return currentTime;
+  };
+
+  window.play = function play() {
+    if (!frozen) return;
+    startLoop();
+  };
+
+  // Optional keyboard scrubbing for local inspection (never draws any UI)
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (frozen) window.play();
+      else window.seek(currentTime);
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      window.seek(Math.min(DURATION, currentTime + 0.1));
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      window.seek(Math.max(0, currentTime - 0.1));
+    }
+  });
+
+  // Render initial frame immediately and begin automatic looping
+  render(0);
+  startLoop();
+})();
+</script>
+</body>
+</html>

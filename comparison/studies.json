@@ -1,0 +1,14 @@
+{
+  "models": [
+    ["gemini-helium-high", "Helium High"],
+    ["gemini-helium-xhigh", "Helium XHigh"],
+    ["gemini-4-neon-high", "Neon High"]
+  ],
+  "tasks": [
+    {"id":"01_REFERENCE","short":"Reference","title":"Video to Remotion","film":"TokenMeter","seconds":10,"at":151},
+    {"id":"02_SVG","short":"SVG","title":"Animated SVG","film":"Deep sea","seconds":10,"at":114},
+    {"id":"03_PRODUCT","short":"Product","title":"Product launch","film":"Hush","seconds":10,"at":137},
+    {"id":"04_ATTENTION","short":"Attention","title":"Technical explainer","film":"Self-attention","seconds":15,"at":323},
+    {"id":"05_WEBGL","short":"WebGL","title":"Cinematic WebGL","film":"Eclipse","seconds":10,"at":180}
+  ]
+}

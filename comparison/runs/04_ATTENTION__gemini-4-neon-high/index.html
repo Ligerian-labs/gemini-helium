@@ -1,0 +1,1746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Transformer Self-Attention — Single Head (15s)</title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #040b18;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  #stage-wrap {
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    aspect-ratio: 16 / 9;
+    position: relative;
+    background: #061022;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  }
+
+  svg#scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+    font-family: 'SF Pro Display', 'Avenir Next', 'Segoe UI', 'Helvetica Neue', system-ui, sans-serif;
+  }
+
+  .mono {
+    font-family: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Consolas', 'DejaVu Sans Mono', monospace;
+  }
+
+  .sans {
+    font-family: 'SF Pro Display', 'Avenir Next', 'Segoe UI', 'Helvetica Neue', system-ui, sans-serif;
+  }
+
+  text {
+    dominant-baseline: alphabetic;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <svg id="scene" viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="15-second technical animation explaining one head of transformer self-attention">
+    <defs>
+      <!-- Deep navy technical drawing backdrop -->
+      <radialGradient id="bg-grad" cx="50%" cy="46%" r="68%">
+        <stop offset="0%" stop-color="#0d1d3c" />
+        <stop offset="62%" stop-color="#071328" />
+        <stop offset="100%" stop-color="#040b19" />
+      </radialGradient>
+
+      <!-- Dual-scale blueprint grid pattern -->
+      <pattern id="grid-minor" width="40" height="40" patternUnits="userSpaceOnUse">
+        <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#8cb2e8" stroke-opacity="0.045" stroke-width="1" />
+      </pattern>
+      <pattern id="grid-major" width="200" height="200" patternUnits="userSpaceOnUse">
+        <rect width="200" height="200" fill="url(#grid-minor)" />
+        <path d="M 200 0 L 0 0 0 200" fill="none" stroke="#8cb2e8" stroke-opacity="0.095" stroke-width="1.2" />
+        <path d="M -5 0 L 5 0 M 0 -5 L 0 5" fill="none" stroke="#c8daf5" stroke-opacity="0.22" stroke-width="1.2" />
+      </pattern>
+
+      <!-- Subtle card fill gradient -->
+      <linearGradient id="card-navy" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#112447" stop-opacity="0.92" />
+        <stop offset="100%" stop-color="#0a1731" stop-opacity="0.95" />
+      </linearGradient>
+
+      <linearGradient id="card-lilac" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#2a1e4d" stop-opacity="0.92" />
+        <stop offset="100%" stop-color="#14193a" stop-opacity="0.95" />
+      </linearGradient>
+
+      <linearGradient id="card-pistachio" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#123035" stop-opacity="0.92" />
+        <stop offset="100%" stop-color="#0b1e2d" stop-opacity="0.95" />
+      </linearGradient>
+
+      <linearGradient id="pistachio-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#7fd97b" />
+        <stop offset="100%" stop-color="#b9f5b3" />
+      </linearGradient>
+
+      <linearGradient id="lilac-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#9e76f2" />
+        <stop offset="100%" stop-color="#d4beff" />
+      </linearGradient>
+
+      <linearGradient id="timeline-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#c9adff" />
+        <stop offset="48%" stop-color="#d9e6fa" />
+        <stop offset="100%" stop-color="#a8eda2" />
+      </linearGradient>
+
+      <!-- Arrowhead markers -->
+      <marker id="arrow-lilac" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+        <path d="M 1 1.5 L 10.5 6 L 1 10.5 L 3.2 6 Z" fill="#cbb0ff" />
+      </marker>
+      <marker id="arrow-pistachio" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+        <path d="M 1 1.5 L 10.5 6 L 1 10.5 L 3.2 6 Z" fill="#aef0a8" />
+      </marker>
+      <marker id="arrow-slate" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+        <path d="M 1 2 L 10 6 L 1 10 L 3 6 Z" fill="#607aa6" />
+      </marker>
+      <marker id="arrow-white" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto">
+        <path d="M 1 1.5 L 10.5 6 L 1 10.5 L 3.2 6 Z" fill="#f2f6ff" />
+      </marker>
+    </defs>
+
+    <!-- LAYER 0: Technical Drawing Backdrop & Engineering Sheet Frame -->
+    <g id="layer-backdrop">
+      <rect width="1920" height="1080" fill="url(#bg-grad)" />
+      <rect x="28" y="20" width="1864" height="1040" fill="url(#grid-major)" />
+
+      <!-- Outer drafting border -->
+      <rect x="28" y="20" width="1864" height="1040" fill="none" stroke="#2c4775" stroke-width="1.5" />
+      <!-- Precision corner L-brackets -->
+      <g stroke="#d5e4fa" stroke-width="2.5" fill="none">
+        <path d="M 28 52 L 28 20 L 60 20" />
+        <path d="M 1860 20 L 1892 20 L 1892 52" />
+        <path d="M 28 1028 L 28 1060 L 60 1060" />
+        <path d="M 1860 1060 L 1892 1060 L 1892 1028" />
+      </g>
+
+      <!-- Subtle vertical column guide hairlines -->
+      <g id="col-guides" stroke="#7da3da" stroke-opacity="0.09" stroke-width="1" stroke-dasharray="4 6">
+        <line x1="380" y1="164" x2="380" y2="700" />
+        <line x1="690" y1="164" x2="690" y2="700" />
+        <line x1="1000" y1="164" x2="1000" y2="700" />
+        <line x1="1310" y1="164" x2="1310" y2="700" />
+        <line x1="1620" y1="164" x2="1620" y2="700" />
+      </g>
+    </g>
+
+    <!-- LAYER 1: Top Header & Live Formula Ribbon -->
+    <g id="layer-header">
+      <text x="58" y="64" class="sans" font-size="31" font-weight="700" letter-spacing="1.6" fill="#f5f8ff">TRANSFORMER SELF-ATTENTION</text>
+      <!-- Single head tag -->
+      <polygon points="622,36 822,36 832,46 832,72 622,72" fill="#171e42" stroke="#cbb0ff" stroke-width="1.6" />
+      <text x="727" y="61" text-anchor="middle" class="mono" font-size="20" font-weight="600" letter-spacing="1.2" fill="#d9c4ff">SINGLE HEAD</text>
+
+      <!-- Formula ribbon on the right -->
+      <text x="1862" y="63" text-anchor="end" class="mono" font-size="23" font-weight="600">
+        <tspan id="eq-attn" fill="#7c96bd">z₅ = </tspan>
+        <tspan id="eq-soft-open" fill="#7c96bd">softmax( </tspan>
+        <tspan id="eq-q" fill="#7c96bd">q₅</tspan>
+        <tspan id="eq-dot" fill="#7c96bd"> · </tspan>
+        <tspan id="eq-k" fill="#7c96bd">Kᵀ / √d</tspan>
+        <tspan id="eq-soft-close" fill="#7c96bd"> ) </tspan>
+        <tspan id="eq-v" fill="#7c96bd">· V</tspan>
+      </text>
+
+      <!-- Header divider -->
+      <line x1="56" y1="88" x2="1864" y2="88" stroke="#2c4878" stroke-width="1.5" />
+    </g>
+
+    <!-- LAYER 2: Timed Narrative Callout Strip -->
+    <g id="layer-callout">
+      <polygon id="callout-box" points="56,100 1854,100 1864,110 1864,148 66,148 56,138" fill="#0d1d3b" stroke="#355589" stroke-width="1.5" />
+      <rect id="callout-accent" x="56" y="100" width="8" height="48" fill="#cbb0ff" />
+      <text id="callout-step" x="82" y="132" class="mono" font-size="20" font-weight="700" letter-spacing="1" fill="#cbb0ff">STEP 01/05</text>
+      <line x1="226" y1="110" x2="226" y2="138" stroke="#355589" stroke-width="1.5" />
+      <text id="callout-text" x="246" y="133" class="sans" font-size="24" font-weight="600" fill="#f5f8ff">Alone, “bank” is ambiguous — finance or shoreline?</text>
+      <text id="callout-tag" x="1842" y="132" text-anchor="end" class="mono" font-size="19" font-weight="600" letter-spacing="1" fill="#a8c2e8">FOCUS TOKEN</text>
+    </g>
+
+    <!-- LAYER 3: Left Stage Rail Labels -->
+    <g id="layer-rail">
+      <g id="rail-0">
+        <text x="58" y="196" class="mono" font-size="19" font-weight="700" fill="#cbb0ff">01</text>
+        <text x="94" y="196" class="sans" font-size="21" font-weight="700" letter-spacing="0.8" fill="#f5f8ff">TOKENS</text>
+        <text x="58" y="221" class="mono" font-size="18" fill="#859ec4">input sentence</text>
+      </g>
+
+      <g id="rail-1" opacity="0.28">
+        <text x="58" y="330" class="mono" font-size="19" font-weight="700" fill="#cbb0ff">02</text>
+        <text x="94" y="330" class="sans" font-size="21" font-weight="700" letter-spacing="0.8" fill="#f5f8ff">Q · K</text>
+        <text x="58" y="357" class="mono" font-size="18" fill="#859ec4">q₅ · kᵢ / √d</text>
+      </g>
+
+      <g id="rail-2" opacity="0.28">
+        <text x="58" y="476" class="mono" font-size="19" font-weight="700" fill="#aef0a8">03</text>
+        <text x="94" y="476" class="sans" font-size="21" font-weight="700" letter-spacing="0.8" fill="#f5f8ff">WEIGHTS</text>
+        <text x="58" y="503" class="mono" font-size="18" fill="#859ec4">α = softmax</text>
+      </g>
+
+      <g id="rail-3" opacity="0.28">
+        <text x="58" y="618" class="mono" font-size="19" font-weight="700" fill="#aef0a8">04</text>
+        <text x="94" y="618" class="sans" font-size="21" font-weight="700" letter-spacing="0.8" fill="#f5f8ff">VALUES</text>
+        <text x="58" y="645" class="mono" font-size="18" fill="#859ec4">αᵢ × vᵢ blend</text>
+      </g>
+
+      <g id="rail-4" opacity="0.28">
+        <text x="58" y="886" class="mono" font-size="19" font-weight="700" fill="#aef0a8">05</text>
+        <text x="94" y="886" class="sans" font-size="21" font-weight="700" letter-spacing="0.8" fill="#f5f8ff">OUTPUT</text>
+        <text x="58" y="913" class="mono" font-size="18" fill="#859ec4">z₅ = Σ αᵢvᵢ</text>
+      </g>
+    </g>
+
+    <!-- LAYER 4: Dynamic Schematic Containers (Populated cleanly by inline JS) -->
+    <g id="layer-tokens"></g>
+    <g id="layer-query-bus"></g>
+    <g id="layer-qk"></g>
+    <g id="layer-softmax-gate"></g>
+    <g id="layer-weights"></g>
+    <g id="layer-values"></g>
+    <g id="layer-conduits"></g>
+    <g id="layer-output"></g>
+    <g id="layer-overlays"></g>
+
+    <!-- LAYER 5: Bottom Blueprint Footer & 15-Second Timeline -->
+    <g id="layer-footer">
+      <line x1="56" y1="998" x2="1864" y2="998" stroke="#2c4878" stroke-width="1.5" />
+      <text x="58" y="1038" class="mono" font-size="19" fill="#86a0c7">HEAD 01 · SCALED DOT-PRODUCT</text>
+
+      <!-- Stage labels above progress track -->
+      <g id="timeline-labels" class="mono" font-size="18" font-weight="600" text-anchor="middle">
+        <text id="tl-lbl-0" x="556" y="1020" fill="#86a0c7">01 TOKEN</text>
+        <text id="tl-lbl-1" x="780" y="1020" fill="#86a0c7">02 Q·K</text>
+        <text id="tl-lbl-2" x="1030" y="1020" fill="#86a0c7">03 SOFTMAX</text>
+        <text id="tl-lbl-3" x="1260" y="1020" fill="#86a0c7">04 VALUES</text>
+        <text id="tl-lbl-4" x="1502" y="1020" fill="#86a0c7">05 CONTEXT</text>
+      </g>
+
+      <!-- Track background (x=470..1620, width=1150) -->
+      <rect x="470" y="1032" width="1150" height="8" rx="4" fill="#132548" stroke="#2f4d80" stroke-width="1" />
+      <rect id="timeline-fill" x="470" y="1032" width="0" height="8" rx="4" fill="url(#timeline-grad)" />
+      <!-- Beat tick marks at 2.4s, 5.8s, 8.8s, 11.8s -->
+      <g stroke="#061022" stroke-width="2.5">
+        <line x1="654" y1="1031" x2="654" y2="1041" />
+        <line x1="914.7" y1="1031" x2="914.7" y2="1041" />
+        <line x1="1144.7" y1="1031" x2="1144.7" y2="1041" />
+        <line x1="1374.7" y1="1031" x2="1374.7" y2="1041" />
+      </g>
+      <circle id="timeline-dot" cx="470" cy="1036" r="6" fill="#f5f8ff" stroke="#061022" stroke-width="2" />
+
+      <text id="timecode" x="1862" y="1039" text-anchor="end" class="mono" font-size="21" font-weight="600" fill="#dce7f8">00:00.0 / 00:15.0</text>
+    </g>
+  </svg>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const DURATION = 15.0;
+  window.DURATION = DURATION;
+
+  // Color system — strict navy, lilac, pistachio, white
+  const C = {
+    navyBg: '#071328',
+    navyCard: '#0d1d3b',
+    navyBorder: '#2e4c7d',
+    navyDim: '#1a2f57',
+    white: '#f5f8ff',
+    ice: '#cfe0f7',
+    slate: '#849ec4',
+    slateDim: '#566f96',
+    lilac: '#cbb0ff',
+    lilacBright: '#e3d4ff',
+    lilacDeep: '#8c66e0',
+    pistachio: '#aef0a8',
+    pistachioBright: '#d7fcd4',
+    pistachioMid: '#7fd97b',
+    pistachioDeep: '#4da852'
+  };
+
+  // Sentence tokens & mathematically consistent vectors
+  // Feature dimensions: [Water, Place, Action, Finance]
+  const QUERY_Q5 = [0.92, 0.78, 0.42, 0.12];
+  const FEAT_LABELS = ['W', 'P', 'A', 'F'];
+  const FEAT_NAMES = ['water', 'place', 'action', 'finance'];
+
+  const TOKENS = [
+    {
+      word: 'The',
+      sub: 't₁',
+      kLabel: 'k₁',
+      wLabel: 'α₁',
+      vLabel: 'v₁',
+      cx: 380,
+      kBars: [0.12, 0.15, 0.10, 0.12],
+      score: -1.1,
+      weight: 0.02,
+      vBars: [0.05, 0.10, 0.05, 0.05],
+      tag: 'article',
+      visitStart: 4.55,
+      isFocus: false
+    },
+    {
+      word: 'river',
+      sub: 't₂',
+      kLabel: 'k₂',
+      wLabel: 'α₂',
+      vLabel: 'v₂',
+      cx: 690,
+      kBars: [0.95, 0.88, 0.28, 0.10],
+      score: 2.2,
+      weight: 0.58,
+      vBars: [0.95, 0.85, 0.15, 0.05],
+      tag: 'water · shore',
+      visitStart: 4.05,
+      isFocus: false,
+      isPeak: true
+    },
+    {
+      word: 'flooded',
+      sub: 't₃',
+      kLabel: 'k₃',
+      wLabel: 'α₃',
+      vLabel: 'v₃',
+      cx: 1000,
+      kBars: [0.84, 0.28, 0.88, 0.08],
+      score: 1.3,
+      weight: 0.24,
+      vBars: [0.85, 0.25, 0.90, 0.05],
+      tag: 'water flow',
+      visitStart: 3.55,
+      isFocus: false,
+      isSecondary: true
+    },
+    {
+      word: 'its',
+      sub: 't₄',
+      kLabel: 'k₄',
+      wLabel: 'α₄',
+      vLabel: 'v₄',
+      cx: 1310,
+      kBars: [0.18, 0.16, 0.18, 0.10],
+      score: -0.4,
+      weight: 0.04,
+      vBars: [0.10, 0.10, 0.10, 0.05],
+      tag: 'possessive',
+      visitStart: 3.15,
+      isFocus: false
+    },
+    {
+      word: 'bank',
+      sub: 't₅',
+      kLabel: 'k₅',
+      wLabel: 'α₅',
+      vLabel: 'v₅',
+      cx: 1620,
+      kBars: [0.46, 0.62, 0.14, 0.68],
+      score: 0.6,
+      weight: 0.12,
+      vBars: [0.45, 0.65, 0.10, 0.70],
+      tag: 'bank (raw)',
+      visitStart: 2.75,
+      isFocus: true
+    }
+  ];
+
+  // Exact linear combination z5 = sum(alpha_i * v_i)
+  const RAW_BANK = TOKENS[4].vBars;
+  const OUT_BANK = [0, 1, 2, 3].map(d =>
+    TOKENS.reduce((acc, tok) => acc + tok.weight * tok.vBars[d], 0)
+  ); // [0.814, 0.637, 0.320, 0.128]
+
+  // Helpers
+  function el(tag, attrs = {}, parent = null) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function chamferPoints(x, y, w, h, c = 8) {
+    return [
+      `${x + c},${y}`,
+      `${x + w - c},${y}`,
+      `${x + w},${y + c}`,
+      `${x + w},${y + h - c}`,
+      `${x + w - c},${y + h}`,
+      `${x + c},${y + h}`,
+      `${x},${y + h - c}`,
+      `${x},${y + c}`
+    ].join(' ');
+  }
+
+  const clamp01 = x => (x <= 0 ? 0 : x >= 1 ? 1 : x);
+  const seg = (t, a, b) => clamp01((t - a) / (b - a));
+  const easeOutCubic = u => 1 - Math.pow(1 - u, 3);
+  const easeOutQuart = u => 1 - Math.pow(1 - u, 4);
+  const easeInOutCubic = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+  const lerp = (a, b, u) => a + (b - a) * u;
+
+  function fmtSigned(val) {
+    const s = val >= 0 ? '+' : '−';
+    return s + Math.abs(val).toFixed(1);
+  }
+
+  // Layer handles
+  const layers = {
+    tokens: document.getElementById('layer-tokens'),
+    queryBus: document.getElementById('layer-query-bus'),
+    qk: document.getElementById('layer-qk'),
+    softGate: document.getElementById('layer-softmax-gate'),
+    weights: document.getElementById('layer-weights'),
+    values: document.getElementById('layer-values'),
+    conduits: document.getElementById('layer-conduits'),
+    output: document.getElementById('layer-output'),
+    overlays: document.getElementById('layer-overlays')
+  };
+
+  // DOM references for deterministic render(t)
+  const refs = {
+    tokens: [],
+    qk: [],
+    weights: [],
+    values: [],
+    conduits: [],
+    pulses: [],
+    rail: [0, 1, 2, 3, 4].map(i => document.getElementById(`rail-${i}`)),
+    tlLbl: [0, 1, 2, 3, 4].map(i => document.getElementById(`tl-lbl-${i}`)),
+    eq: {
+      attn: document.getElementById('eq-attn'),
+      softOpen: document.getElementById('eq-soft-open'),
+      q: document.getElementById('eq-q'),
+      dot: document.getElementById('eq-dot'),
+      k: document.getElementById('eq-k'),
+      softClose: document.getElementById('eq-soft-close'),
+      v: document.getElementById('eq-v')
+    },
+    callout: {
+      box: document.getElementById('callout-box'),
+      accent: document.getElementById('callout-accent'),
+      step: document.getElementById('callout-step'),
+      text: document.getElementById('callout-text'),
+      tag: document.getElementById('callout-tag')
+    },
+    timelineFill: document.getElementById('timeline-fill'),
+    timelineDot: document.getElementById('timeline-dot'),
+    timecode: document.getElementById('timecode')
+  };
+
+  // =========================================================================
+  // BUILD SCENE GEOMETRY
+  // =========================================================================
+
+  // 1. ROW 1: INPUT TOKENS (y = 166..232)
+  const CARD_W = 232;
+  const HALF_W = CARD_W / 2;
+
+  TOKENS.forEach((tok, i) => {
+    const g = el('g', { id: `tok-${i}` }, layers.tokens);
+    const x = tok.cx - HALF_W;
+    const y = 166;
+    const h = 66;
+
+    // Subtle focus halo behind bank
+    const halo = el('polygon', {
+      points: chamferPoints(x - 6, y - 6, CARD_W + 12, h + 12, 11),
+      fill: 'none',
+      stroke: C.lilac,
+      'stroke-width': 2.5,
+      opacity: 0
+    }, g);
+
+    const card = el('polygon', {
+      points: chamferPoints(x, y, CARD_W, h, 8),
+      fill: 'url(#card-navy)',
+      stroke: C.navyBorder,
+      'stroke-width': 1.8
+    }, g);
+
+    // Index stamp
+    const idxTxt = el('text', {
+      x: x + 14,
+      y: y + 23,
+      class: 'mono',
+      'font-size': 18,
+      'font-weight': 600,
+      fill: C.slateDim
+    }, g);
+    idxTxt.textContent = tok.sub;
+
+    // Word text
+    const wordTxt = el('text', {
+      x: tok.cx,
+      y: y + 45,
+      'text-anchor': 'middle',
+      class: 'sans',
+      'font-size': 33,
+      'font-weight': 700,
+      fill: C.white
+    }, g);
+    wordTxt.textContent = tok.word;
+
+    // Focus corner brackets (only used on bank)
+    const brackets = el('g', { stroke: C.lilacBright, 'stroke-width': 2.5, fill: 'none', opacity: 0 }, g);
+    el('path', { d: `M ${x - 10} ${y + 12} L ${x - 10} ${y - 8} L ${x + 12} ${y - 8}` }, brackets);
+    el('path', { d: `M ${x + CARD_W - 12} ${y - 8} L ${x + CARD_W + 10} ${y - 8} L ${x + CARD_W + 10} ${y + 12}` }, brackets);
+    el('path', { d: `M ${x - 10} ${y + h - 12} L ${x - 10} ${y + h + 8} L ${x + 12} ${y + h + 8}` }, brackets);
+    el('path', { d: `M ${x + CARD_W - 12} ${y + h + 8} L ${x + CARD_W + 10} ${y + h + 8} L ${x + CARD_W + 10} ${y + h - 12}` }, brackets);
+
+    refs.tokens.push({ g, card, halo, idxTxt, wordTxt, brackets });
+  });
+
+  // 2. QUERY BUS CHANNEL (y = 232..290) + q5 Reference Card on right
+  {
+    const g = layers.queryBus;
+
+    // Main horizontal lilac bus from bank (1620, 232) -> (1620, 260) -> (380, 260)
+    const busGlow = el('path', {
+      d: 'M 1620 232 L 1620 260 L 380 260',
+      fill: 'none',
+      stroke: C.lilac,
+      'stroke-width': 8,
+      'stroke-opacity': 0.22,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
+    }, g);
+
+    const busPath = el('path', {
+      d: 'M 1620 232 L 1620 260 L 380 260',
+      fill: 'none',
+      stroke: C.lilac,
+      'stroke-width': 2.6,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
+    }, g);
+
+    const busLen = busPath.getTotalLength();
+
+    // Vertical taps from bus (cx, 260) into Q*K cards (cx, 286)
+    const taps = TOKENS.map(tok => {
+      const tap = el('path', {
+        d: `M ${tok.cx} 260 L ${tok.cx} 284`,
+        fill: 'none',
+        stroke: C.lilac,
+        'stroke-width': 2.2,
+        'marker-end': 'url(#arrow-lilac)',
+        opacity: 0
+      }, g);
+      const nodeDot = el('circle', {
+        cx: tok.cx,
+        cy: 260,
+        r: 4.5,
+        fill: C.lilacBright,
+        opacity: 0
+      }, g);
+      return { tap, nodeDot };
+    });
+
+    // Traveling lilac scan pulse on bus
+    const busPulseHalo = el('circle', { cx: 1620, cy: 260, r: 12, fill: C.lilac, opacity: 0 }, g);
+    const busPulse = el('circle', { cx: 1620, cy: 260, r: 5, fill: C.white, opacity: 0 }, g);
+
+    // Right margin q5 reference mini-card (x = 1756..1868, y = 240..336)
+    const q5CardG = el('g', { opacity: 0 }, g);
+    el('path', {
+      d: 'M 1620 260 L 1756 260',
+      fill: 'none',
+      stroke: C.lilac,
+      'stroke-width': 1.6,
+      'stroke-dasharray': '5 4'
+    }, q5CardG);
+    el('polygon', {
+      points: chamferPoints(1756, 236, 110, 102, 7),
+      fill: 'url(#card-lilac)',
+      stroke: C.lilac,
+      'stroke-width': 1.6
+    }, q5CardG);
+    const q5Head = el('text', {
+      x: 1811,
+      y: 262,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 21,
+      'font-weight': 700,
+      fill: C.lilacBright
+    }, q5CardG);
+    q5Head.textContent = 'q₅';
+
+    // 4 lilac bars of QUERY_Q5 inside q5CardG
+    const qBaseY = 314;
+    QUERY_Q5.forEach((val, idx) => {
+      const bx = 1772 + idx * 21;
+      const bh = Math.round(val * 40);
+      el('rect', { x: bx, y: qBaseY - 40, width: 13, height: 40, rx: 2, fill: '#1a1a3d' }, q5CardG);
+      el('rect', { x: bx, y: qBaseY - bh, width: 13, height: bh, rx: 2, fill: C.lilac }, q5CardG);
+      const fl = el('text', {
+        x: bx + 6.5,
+        y: 331,
+        'text-anchor': 'middle',
+        class: 'mono',
+        'font-size': 15,
+        fill: C.ice
+      }, q5CardG);
+      fl.textContent = FEAT_LABELS[idx];
+    });
+
+    refs.queryBus = { busGlow, busPath, busLen, taps, busPulseHalo, busPulse, q5CardG };
+  }
+
+  // 3. ROW 2: KEY COMPARISONS (Q · K / sqrt(d)) (y = 290..394)
+  TOKENS.forEach((tok, i) => {
+    const g = el('g', { id: `qk-${i}`, opacity: 0 }, layers.qk);
+    const x = tok.cx - HALF_W;
+    const y = 290;
+    const h = 104;
+
+    const card = el('polygon', {
+      points: chamferPoints(x, y, CARD_W, h, 8),
+      fill: 'url(#card-navy)',
+      stroke: C.navyBorder,
+      'stroke-width': 1.6
+    }, g);
+
+    // Key label k_i
+    const kLbl = el('text', {
+      x: x + 16,
+      y: y + 36,
+      class: 'mono',
+      'font-size': 22,
+      'font-weight': 700,
+      fill: C.ice
+    }, g);
+    kLbl.textContent = tok.kLabel;
+
+    // 4-bar Key vector with lilac Query reference ticks
+    const kBars = [];
+    const baseY = y + 48;
+    const maxH = 34;
+    tok.kBars.forEach((val, d) => {
+      const bx = x + 64 + d * 36;
+      // Track
+      el('rect', { x: bx, y: baseY - maxH, width: 22, height: maxH, rx: 2, fill: '#102140' }, g);
+      // Key bar
+      const bar = el('rect', {
+        x: bx,
+        y: baseY,
+        width: 22,
+        height: 0,
+        rx: 2,
+        fill: tok.isPeak ? C.pistachio : tok.isSecondary ? C.pistachioMid : tok.isFocus ? C.lilac : C.slate
+      }, g);
+      // Lilac q5 target tick line across bar
+      const qTickY = baseY - QUERY_Q5[d] * maxH;
+      el('line', {
+        x1: bx - 3,
+        y1: qTickY,
+        x2: bx + 25,
+        y2: qTickY,
+        stroke: C.lilacBright,
+        'stroke-width': 2,
+        'stroke-opacity': 0.85
+      }, g);
+      kBars.push({ bar, targetH: val * maxH, baseY });
+    });
+
+    // Inner divider
+    el('line', { x1: x + 14, y1: y + 57, x2: x + CARD_W - 14, y2: y + 57, stroke: '#243d6b', 'stroke-width': 1 }, g);
+
+    // Label "score"
+    const sLbl = el('text', {
+      x: x + 16,
+      y: y + 89,
+      class: 'mono',
+      'font-size': 18,
+      fill: C.slate
+    }, g);
+    sLbl.textContent = 'score';
+
+    // Numeric score readout
+    const scoreTxt = el('text', {
+      x: x + CARD_W - 18,
+      y: y + 91,
+      'text-anchor': 'end',
+      class: 'mono',
+      'font-size': 30,
+      'font-weight': 700,
+      fill: C.white
+    }, g);
+    scoreTxt.textContent = '+0.0';
+
+    // Peak badge for river
+    let peakBadge = null;
+    if (tok.isPeak) {
+      peakBadge = el('g', { opacity: 0 }, g);
+      el('polygon', {
+        points: chamferPoints(x + 126, y - 15, 102, 24, 5),
+        fill: '#13372d',
+        stroke: C.pistachio,
+        'stroke-width': 1.5
+      }, peakBadge);
+      const pt = el('text', {
+        x: x + 177,
+        y: y + 2,
+        'text-anchor': 'middle',
+        class: 'mono',
+        'font-size': 16,
+        'font-weight': 700,
+        fill: C.pistachioBright
+      }, peakBadge);
+      pt.textContent = 'TOP MATCH';
+    }
+
+    refs.qk.push({ g, card, kBars, scoreTxt, peakBadge, tok });
+  });
+
+  // 4. SOFTMAX GATE RAIL (y = 394..436)
+  {
+    const g = layers.softGate;
+
+    const railLine = el('path', {
+      d: 'M 264 415 L 1752 415',
+      fill: 'none',
+      stroke: C.pistachio,
+      'stroke-width': 2,
+      'stroke-dasharray': '7 6',
+      opacity: 0
+    }, g);
+
+    const dropArrows = TOKENS.map(tok => {
+      const strong = tok.weight >= 0.12;
+      return el('path', {
+        d: `M ${tok.cx} 394 L ${tok.cx} 430`,
+        fill: 'none',
+        stroke: strong ? C.pistachio : C.slateDim,
+        'stroke-width': strong ? 2.4 : 1.5,
+        'marker-end': strong ? 'url(#arrow-pistachio)' : 'url(#arrow-slate)',
+        opacity: 0
+      }, g);
+    });
+
+    // Centered softmax pill between col 1 and col 2 (x = 845)
+    const softPill = el('g', { opacity: 0 }, g);
+    el('polygon', {
+      points: chamferPoints(778, 401, 134, 28, 5),
+      fill: '#0d222c',
+      stroke: C.pistachio,
+      'stroke-width': 1.4
+    }, softPill);
+    const spt = el('text', {
+      x: 845,
+      y: 421,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 18,
+      'font-weight': 700,
+      fill: C.pistachioBright
+    }, softPill);
+    spt.textContent = 'SOFTMAX';
+
+    // Right-side Sum = 1.00 badge
+    const sumBadge = el('g', { opacity: 0 }, g);
+    el('polygon', {
+      points: chamferPoints(1756, 396, 110, 38, 6),
+      fill: '#102e2a',
+      stroke: C.pistachio,
+      'stroke-width': 1.8
+    }, sumBadge);
+    const sbt = el('text', {
+      x: 1811,
+      y: 422,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 20,
+      'font-weight': 700,
+      fill: C.pistachioBright
+    }, sumBadge);
+    sbt.textContent = 'Σ = 1.00';
+
+    refs.softGate = { railLine, dropArrows, softPill, sumBadge };
+  }
+
+  // 5. ROW 3: NORMALIZED WEIGHTS (y = 436..540)
+  TOKENS.forEach((tok, i) => {
+    const g = el('g', { id: `wt-${i}`, opacity: 0 }, layers.weights);
+    const x = tok.cx - HALF_W;
+    const y = 436;
+    const h = 104;
+
+    const card = el('polygon', {
+      points: chamferPoints(x, y, CARD_W, h, 8),
+      fill: 'url(#card-navy)',
+      stroke: C.navyBorder,
+      'stroke-width': 1.6
+    }, g);
+
+    // Alpha label
+    const aLbl = el('text', {
+      x: x + 16,
+      y: y + 45,
+      class: 'mono',
+      'font-size': 22,
+      'font-weight': 600,
+      fill: C.slate
+    }, g);
+    aLbl.textContent = tok.wLabel;
+
+    // Big probability number
+    const numTxt = el('text', {
+      x: x + CARD_W - 18,
+      y: y + 48,
+      'text-anchor': 'end',
+      class: 'mono',
+      'font-size': 34,
+      'font-weight': 700,
+      fill: C.white
+    }, g);
+    numTxt.textContent = '0.00';
+
+    // Proportional bar track (x+16 .. x+216, width 200)
+    const barX = x + 16;
+    const barY = y + 66;
+    const barW = 200;
+    const barH = 22;
+
+    el('rect', {
+      x: barX,
+      y: barY,
+      width: barW,
+      height: barH,
+      rx: 3,
+      fill: '#0a162e',
+      stroke: '#253f6e',
+      'stroke-width': 1.2
+    }, g);
+
+    // Subtle 50% tick inside track
+    el('line', {
+      x1: barX + barW * 0.5,
+      y1: barY - 3,
+      x2: barX + barW * 0.5,
+      y2: barY + barH + 3,
+      stroke: '#46679e',
+      'stroke-width': 1.2,
+      'stroke-dasharray': '2 2'
+    }, g);
+
+    const fillRect = el('rect', {
+      x: barX,
+      y: barY,
+      width: 0,
+      height: barH,
+      rx: 3,
+      fill: tok.isFocus ? 'url(#lilac-bar)' : 'url(#pistachio-bar)'
+    }, g);
+
+    refs.weights.push({ g, card, numTxt, fillRect, barW, tok });
+  });
+
+  // 6. ROW 4: WEIGHTED VALUES (y = 574..690) + Connectors + Feature Legend
+  {
+    const arrows = TOKENS.map(tok => {
+      const strong = tok.weight >= 0.12;
+      return el('path', {
+        d: `M ${tok.cx} 540 L ${tok.cx} 568`,
+        fill: 'none',
+        stroke: tok.isFocus ? C.lilac : strong ? C.pistachio : C.slateDim,
+        'stroke-width': strong ? 2.4 : 1.5,
+        'marker-end': tok.isFocus ? 'url(#arrow-lilac)' : strong ? 'url(#arrow-pistachio)' : 'url(#arrow-slate)',
+        opacity: 0
+      }, layers.values);
+    });
+    refs.valueArrows = arrows;
+  }
+
+  TOKENS.forEach((tok, i) => {
+    const g = el('g', { id: `val-${i}`, opacity: 0 }, layers.values);
+    const x = tok.cx - HALF_W;
+    const y = 574;
+    const h = 116;
+
+    const card = el('polygon', {
+      points: chamferPoints(x, y, CARD_W, h, 8),
+      fill: 'url(#card-navy)',
+      stroke: C.navyBorder,
+      'stroke-width': 1.6
+    }, g);
+
+    // Header: alpha_i * v_i
+    const hdr = el('text', {
+      x: x + 16,
+      y: y + 28,
+      class: 'mono',
+      'font-size': 19,
+      'font-weight': 700,
+      fill: tok.isFocus ? C.lilac : tok.weight >= 0.2 ? C.pistachio : C.slate
+    }, g);
+    hdr.textContent = `${tok.weight.toFixed(2)} × ${tok.vLabel}`;
+
+    // 4-bar Value vector: ghost raw value outline + weighted scaled fill
+    const vBars = [];
+    const baseY = y + 80;
+    const maxH = 42;
+    const scaleNorm = Math.min(1, tok.weight / 0.60); // 0.58 -> 0.967, 0.24 -> 0.40, 0.12 -> 0.20, 0.04 -> 0.067, 0.02 -> 0.033
+    tok.vBars.forEach((rawVal, d) => {
+      const bx = x + 28 + d * 46;
+      const rawH = Math.max(3, rawVal * maxH);
+      const weightedH = Math.max(2, rawH * scaleNorm);
+
+      // Ghost raw value bar
+      el('rect', {
+        x: bx,
+        y: baseY - rawH,
+        width: 30,
+        height: rawH,
+        rx: 2,
+        fill: '#14274a',
+        stroke: '#3c5a8f',
+        'stroke-width': 1.1
+      }, g);
+
+      // Weighted value contribution fill
+      const fill = el('rect', {
+        x: bx,
+        y: baseY,
+        width: 30,
+        height: 0,
+        rx: 2,
+        fill: tok.isFocus ? C.lilac : C.pistachio
+      }, g);
+
+      vBars.push({ fill, targetH: weightedH, baseY });
+    });
+
+    // Baseline hairline
+    el('line', { x1: x + 22, y1: baseY + 1, x2: x + CARD_W - 22, y2: baseY + 1, stroke: '#345285', 'stroke-width': 1.2 }, g);
+
+    // Semantic cue label
+    const tagTxt = el('text', {
+      x: tok.cx,
+      y: y + 106,
+      'text-anchor': 'middle',
+      class: 'sans',
+      'font-size': 20,
+      'font-weight': 600,
+      fill: tok.weight >= 0.12 ? C.white : C.slate
+    }, g);
+    tagTxt.textContent = tok.tag;
+
+    refs.values.push({ g, card, vBars, tok });
+  });
+
+  // Right-margin Feature Legend (x = 1750..1872, y = 574..690)
+  {
+    const lg = el('g', { id: 'feat-legend', opacity: 0 }, layers.values);
+    el('polygon', {
+      points: chamferPoints(1750, 574, 122, 116, 7),
+      fill: '#0a1833',
+      stroke: '#2c4878',
+      'stroke-width': 1.4
+    }, lg);
+    const lTitle = el('text', {
+      x: 1811,
+      y: 597,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 16,
+      'font-weight': 700,
+      fill: C.slate
+    }, lg);
+    lTitle.textContent = '4 BARS';
+
+    FEAT_NAMES.forEach((name, idx) => {
+      const ly = 621 + idx * 21;
+      const t = el('text', {
+        x: 1762,
+        y: ly,
+        class: 'mono',
+        'font-size': 17,
+        fill: C.ice
+      }, lg);
+      const t1 = el('tspan', { 'font-weight': 700, fill: C.pistachio }, t);
+      t1.textContent = FEAT_LABELS[idx] + ' ';
+      const t2 = el('tspan', { fill: C.slate }, t);
+      t2.textContent = name;
+    });
+    refs.featLegend = lg;
+  }
+
+  // 7. WEIGHTED CONDUITS & SUMMATION HUB (y = 690..816)
+  {
+    const g = layers.conduits;
+    const sumX = 1000;
+    const sumY = 764;
+
+    TOKENS.forEach((tok, i) => {
+      const sx = tok.cx;
+      const sy = 690;
+      const d = `M ${sx} ${sy} C ${sx} ${sy + 48}, ${sumX} ${sumY - 52}, ${sumX} ${sumY}`;
+
+      const width = tok.weight >= 0.5 ? 9.5 : tok.weight >= 0.2 ? 5.2 : tok.weight >= 0.1 ? 3.2 : 1.5;
+      const color = tok.isFocus ? C.lilac : tok.weight >= 0.2 ? C.pistachio : C.slateDim;
+
+      const glow = el('path', {
+        d,
+        fill: 'none',
+        stroke: color,
+        'stroke-width': width + 8,
+        'stroke-opacity': tok.weight >= 0.1 ? 0.18 : 0,
+        'stroke-linecap': 'round'
+      }, g);
+
+      const path = el('path', {
+        d,
+        fill: 'none',
+        stroke: color,
+        'stroke-width': width,
+        'stroke-linecap': 'round',
+        'stroke-dasharray': tok.weight < 0.1 ? '5 6' : 'none'
+      }, g);
+
+      const len = path.getTotalLength();
+
+      // Traveling pulses on significant conduits
+      const pulses = [];
+      if (tok.weight >= 0.1) {
+        for (let k = 0; k < 2; k++) {
+          const pHalo = el('circle', { cx: sx, cy: sy, r: width + 4, fill: color, opacity: 0 }, g);
+          const pCore = el('circle', { cx: sx, cy: sy, r: Math.max(3, width * 0.45), fill: C.white, opacity: 0 }, g);
+          pulses.push({ halo: pHalo, core: pCore, offset: k * 0.5 });
+        }
+      }
+
+      refs.conduits.push({ glow, path, len, pulses, tok, isDashed: tok.weight < 0.1 });
+    });
+
+    // Output vertical stem from Sigma (1000, 790) -> (1000, 814)
+    const outStem = el('path', {
+      d: 'M 1000 790 L 1000 813',
+      fill: 'none',
+      stroke: C.pistachio,
+      'stroke-width': 3.5,
+      'marker-end': 'url(#arrow-pistachio)',
+      opacity: 0
+    }, g);
+
+    // Summation Hub (Octagonal chamfered precision node)
+    const sumG = el('g', { opacity: 0 }, g);
+    const sumRing = el('polygon', {
+      points: chamferPoints(sumX - 34, sumY - 28, 68, 56, 12),
+      fill: 'none',
+      stroke: C.pistachio,
+      'stroke-width': 2.5,
+      opacity: 0
+    }, sumG);
+    el('polygon', {
+      points: chamferPoints(sumX - 28, sumY - 23, 56, 46, 10),
+      fill: '#0e2830',
+      stroke: C.pistachioBright,
+      'stroke-width': 2.2
+    }, sumG);
+    const sumTxt = el('text', {
+      x: sumX,
+      y: sumY + 10,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 30,
+      'font-weight': 700,
+      fill: C.white
+    }, sumG);
+    sumTxt.textContent = 'Σ';
+
+    refs.sumHub = { sumG, sumRing, outStem };
+  }
+
+  // 8. ROW 5: CONTEXTUAL OUTPUT PANEL (y = 816..982)
+  {
+    const g = el('g', { id: 'output-panel', opacity: 0 }, layers.output);
+    const x = 264;
+    const y = 816;
+    const w = 1472;
+    const h = 166;
+
+    const frame = el('polygon', {
+      points: chamferPoints(x, y, w, h, 12),
+      fill: 'url(#card-pistachio)',
+      stroke: C.pistachio,
+      'stroke-width': 2
+    }, g);
+
+    // Subtle bay dividers
+    el('line', { x1: 724, y1: y + 18, x2: 724, y2: y + h - 18, stroke: '#2c5460', 'stroke-width': 1.5 }, g);
+    el('line', { x1: 1236, y1: y + 18, x2: 1236, y2: y + h - 18, stroke: '#2c5460', 'stroke-width': 1.5 }, g);
+
+    // --- BAY 1: Stacked Mixture Bar (x = 290..700) ---
+    const b1Title = el('text', { x: 290, y: 848, class: 'mono', 'font-size': 19, 'font-weight': 700, letterSpacing: '0.8', fill: C.ice }, g);
+    b1Title.textContent = 'VALUE MIXTURE  z₅ = Σ αᵢvᵢ';
+
+    const mixX = 290;
+    const mixY = 868;
+    const mixW = 408;
+    const mixH = 40;
+    el('rect', { x: mixX, y: mixY, width: mixW, height: mixH, rx: 4, fill: '#081426', stroke: '#325a69', 'stroke-width': 1.4 }, g);
+
+    const mixSegsData = [
+      { label: '58%', frac: 0.58, fill: '#aef0a8', txtColor: '#071c16' },
+      { label: '24%', frac: 0.24, fill: '#75cc79', txtColor: '#071c16' },
+      { label: '12%', frac: 0.12, fill: '#cbb0ff', txtColor: '#130c29' },
+      { label: '',    frac: 0.06, fill: '#5b759e', txtColor: '#f5f8ff' }
+    ];
+    let runX = mixX;
+    const mixSegs = mixSegsData.map(seg => {
+      const targetW = seg.frac * mixW;
+      const sx = runX;
+      runX += targetW;
+      const r = el('rect', { x: sx, y: mixY, width: 0, height: mixH, fill: seg.fill }, g);
+      const t = el('text', {
+        x: sx + targetW / 2,
+        y: mixY + 27,
+        'text-anchor': 'middle',
+        class: 'mono',
+        'font-size': 19,
+        'font-weight': 700,
+        fill: seg.txtColor,
+        opacity: 0
+      }, g);
+      t.textContent = seg.label;
+      return { r, t, targetW };
+    });
+
+    // Mixture legend (2 rows)
+    const legItems = [
+      { x: 290, y: 938, color: '#aef0a8', text: 'river 58%' },
+      { x: 472, y: 938, color: '#75cc79', text: 'flooded 24%' },
+      { x: 290, y: 964, color: '#cbb0ff', text: 'bank 12%' },
+      { x: 472, y: 964, color: '#5b759e', text: 'The + its 6%' }
+    ];
+    legItems.forEach(item => {
+      el('rect', { x: item.x, y: item.y - 14, width: 14, height: 14, rx: 2, fill: item.color }, g);
+      const lt = el('text', { x: item.x + 22, y: item.y, class: 'mono', 'font-size': 19, fill: C.ice }, g);
+      lt.textContent = item.text;
+    });
+
+    // --- BAY 2: Vector Shift (bank raw -> bank' contextual) (x = 748..1212) ---
+    const b2Title = el('text', { x: 750, y: 848, class: 'mono', 'font-size': 19, 'font-weight': 700, fill: C.ice }, g);
+    b2Title.textContent = 'CONTEXT SHIFT ON “bank”';
+
+    // Left mini-chart: bank (raw)
+    const rawTitle = el('text', { x: 840, y: 872, 'text-anchor': 'middle', class: 'mono', 'font-size': 18, fill: C.lilac }, g);
+    rawTitle.textContent = 'before (raw)';
+    const chartBaseY = 944;
+    const chartMaxH = 56;
+    RAW_BANK.forEach((val, d) => {
+      const bx = 764 + d * 42;
+      const bh = val * chartMaxH;
+      el('rect', { x: bx, y: chartBaseY - chartMaxH, width: 26, height: chartMaxH, rx: 2, fill: '#0b1830' }, g);
+      el('rect', {
+        x: bx,
+        y: chartBaseY - bh,
+        width: 26,
+        height: bh,
+        rx: 2,
+        fill: d === 3 ? C.lilacBright : C.lilac
+      }, g);
+      const fl = el('text', {
+        x: bx + 13,
+        y: 967,
+        'text-anchor': 'middle',
+        class: 'mono',
+        'font-size': 18,
+        'font-weight': 700,
+        fill: d === 3 ? C.lilacBright : C.slate
+      }, g);
+      fl.textContent = FEAT_LABELS[d];
+    });
+    el('line', { x1: 756, y1: chartBaseY + 1, x2: 924, y2: chartBaseY + 1, stroke: '#3c5c8c', 'stroke-width': 1.2 }, g);
+
+    // Center arrow
+    el('path', {
+      d: 'M 946 916 L 998 916',
+      fill: 'none',
+      stroke: C.white,
+      'stroke-width': 2.6,
+      'marker-end': 'url(#arrow-white)'
+    }, g);
+
+    // Right mini-chart: bank' (contextual) — animates from RAW_BANK to OUT_BANK!
+    const outTitle = el('text', { x: 1108, y: 872, 'text-anchor': 'middle', class: 'mono', 'font-size': 18, 'font-weight': 700, fill: C.pistachioBright }, g);
+    outTitle.textContent = 'after (contextual)';
+    const outBars = OUT_BANK.map((targetVal, d) => {
+      const bx = 1032 + d * 42;
+      el('rect', { x: bx, y: chartBaseY - chartMaxH, width: 26, height: chartMaxH, rx: 2, fill: '#0b1830' }, g);
+      // Ghost reference tick showing raw level
+      const rawY = chartBaseY - RAW_BANK[d] * chartMaxH;
+      el('line', { x1: bx - 2, y1: rawY, x2: bx + 28, y2: rawY, stroke: C.lilac, 'stroke-width': 1.6, 'stroke-dasharray': '3 2' }, g);
+      const bar = el('rect', {
+        x: bx,
+        y: chartBaseY - RAW_BANK[d] * chartMaxH,
+        width: 26,
+        height: RAW_BANK[d] * chartMaxH,
+        rx: 2,
+        fill: d === 0 ? C.pistachioBright : d === 3 ? C.slateDim : C.pistachio
+      }, g);
+      const fl = el('text', {
+        x: bx + 13,
+        y: 967,
+        'text-anchor': 'middle',
+        class: 'mono',
+        'font-size': 18,
+        'font-weight': 700,
+        fill: d === 0 ? C.pistachioBright : d === 3 ? C.slateDim : C.ice
+      }, g);
+      fl.textContent = FEAT_LABELS[d];
+      return { bar, rawVal: RAW_BANK[d], targetVal };
+    });
+    el('line', { x1: 1024, y1: chartBaseY + 1, x2: 1192, y2: chartBaseY + 1, stroke: '#4d8a78', 'stroke-width': 1.2 }, g);
+
+    // Delta badges above Water (W) and Finance (F) in output chart
+    const deltaW = el('text', { x: 1045, y: 894, 'text-anchor': 'middle', class: 'mono', 'font-size': 16, 'font-weight': 700, fill: C.pistachioBright, opacity: 0 }, g);
+    deltaW.textContent = '▲';
+    const deltaF = el('text', { x: 1171, y: 932, 'text-anchor': 'middle', class: 'mono', 'font-size': 16, 'font-weight': 700, fill: C.slate, opacity: 0 }, g);
+    deltaF.textContent = '▼';
+
+    // --- BAY 3: Semantic Resolution (x = 1262..1714) ---
+    const b3G = el('g', { opacity: 0 }, g);
+    el('circle', { cx: 1272, cy: 842, r: 6, fill: C.pistachio }, b3G);
+    const b3Tag = el('text', { x: 1288, y: 849, class: 'mono', 'font-size': 19, 'font-weight': 700, letterSpacing: '1', fill: C.pistachioBright }, b3G);
+    b3Tag.textContent = 'CONTEXT GAINED';
+
+    const b3Main = el('text', { x: 1264, y: 906, class: 'sans', 'font-size': 36, 'font-weight': 700 }, b3G);
+    const m1 = el('tspan', { fill: C.lilacBright }, b3Main);
+    m1.textContent = '“bank” ';
+    const m2 = el('tspan', { fill: C.white }, b3Main);
+    m2.textContent = '→ ';
+    const m3 = el('tspan', { fill: C.pistachioBright }, b3Main);
+    m3.textContent = 'riverbank';
+
+    const b3Sub1 = el('text', { x: 1264, y: 942, class: 'sans', 'font-size': 21, fill: C.ice }, b3G);
+    b3Sub1.textContent = 'Water cues dominate (W ▲);';
+    const b3Sub2 = el('text', { x: 1264, y: 968, class: 'sans', 'font-size': 21, fill: C.slate }, b3G);
+    b3Sub2.textContent = 'finance meaning fades (F ▼).';
+
+    refs.output = { g, frame, mixSegs, outBars, deltaW, deltaF, b3G, chartBaseY, chartMaxH };
+  }
+
+  // 9. TIMED ON-DIAGRAM CALLOUTS (Follow the visible path without overlapping data)
+  {
+    const g = layers.overlays;
+
+    // Callout A (Step 1): Ambiguous "bank" pointer badge right beneath bank token (y = 248..288)
+    const ambG = el('g', { opacity: 0 }, g);
+    el('path', { d: 'M 1620 236 L 1620 248', stroke: C.lilac, 'stroke-width': 2 }, ambG);
+    el('polygon', {
+      points: chamferPoints(1476, 248, 288, 38, 7),
+      fill: '#1f183d',
+      stroke: C.lilac,
+      'stroke-width': 1.8
+    }, ambG);
+    const ambT = el('text', {
+      x: 1620,
+      y: 274,
+      'text-anchor': 'middle',
+      class: 'sans',
+      'font-size': 21,
+      'font-weight': 600,
+      fill: C.lilacBright
+    }, ambG);
+    ambT.textContent = 'finance? or shoreline?';
+
+    // Callout B (Step 3): "82% focus on water cues" tucked neatly between river (690) & flooded (1000) at y = 544..570
+    const focusG = el('g', { opacity: 0 }, g);
+    el('polygon', {
+      points: chamferPoints(716, 543, 258, 28, 5),
+      fill: '#10312b',
+      stroke: C.pistachio,
+      'stroke-width': 1.5
+    }, focusG);
+    const focusT = el('text', {
+      x: 845,
+      y: 563,
+      'text-anchor': 'middle',
+      class: 'mono',
+      'font-size': 18,
+      'font-weight': 700,
+      fill: C.pistachioBright
+    }, focusG);
+    focusT.textContent = '82% ON WATER CUES';
+
+    // Callout C (Step 4): "weighted sum" leader pointing into Sigma hub
+    const sumCallG = el('g', { opacity: 0 }, g);
+    el('path', {
+      d: 'M 796 764 L 952 764',
+      fill: 'none',
+      stroke: C.pistachio,
+      'stroke-width': 1.6,
+      'stroke-dasharray': '4 4',
+      'marker-end': 'url(#arrow-pistachio)'
+    }, sumCallG);
+    el('polygon', {
+      points: chamferPoints(488, 745, 308, 38, 6),
+      fill: '#0e2830',
+      stroke: C.pistachio,
+      'stroke-width': 1.6
+    }, sumCallG);
+    const scT = el('text', {
+      x: 642,
+      y: 771,
+      'text-anchor': 'middle',
+      class: 'sans',
+      'font-size': 20,
+      'font-weight': 600,
+      fill: C.pistachioBright
+    }, sumCallG);
+    scT.textContent = 'thickest paths lead the blend';
+
+    refs.overlays = { ambG, focusG, sumCallG };
+  }
+
+  // =========================================================================
+  // DETERMINISTIC PURE RENDER(t) FOR t IN [0, 15.0]
+  // =========================================================================
+
+  const CALLOUT_BEATS = [
+    {
+      t0: 0.0, t1: 2.4,
+      step: 'STEP 01/05',
+      text: 'Alone, “bank” is ambiguous — finance or shoreline?',
+      tag: 'FOCUS TOKEN',
+      color: C.lilac
+    },
+    {
+      t0: 2.4, t1: 5.8,
+      step: 'STEP 02/05',
+      text: '“bank” sends Query q₅ across all tokens to score every Key kᵢ.',
+      tag: 'QUERY × KEYS',
+      color: C.lilac
+    },
+    {
+      t0: 5.8, t1: 8.8,
+      step: 'STEP 03/05',
+      text: 'Softmax turns scores into weights summing to 1.00 — spotlighting “river”.',
+      tag: 'NORMALIZED WEIGHTS',
+      color: C.pistachio
+    },
+    {
+      t0: 8.8, t1: 11.8,
+      step: 'STEP 04/05',
+      text: 'Each Value vᵢ is scaled by its weight αᵢ and routed into one sum Σ.',
+      tag: 'VALUE MIXTURE',
+      color: C.pistachio
+    },
+    {
+      t0: 11.8, t1: 15.01,
+      step: 'STEP 05/05',
+      text: 'The blended vector absorbs water context — resolving “bank” as riverbank.',
+      tag: 'CONTEXT GAINED',
+      color: C.pistachio
+    }
+  ];
+
+  function render(t) {
+    // Clamp strictly to [0, DURATION]
+    const time = Math.max(0, Math.min(DURATION, t));
+
+    // Active stage index (0..4)
+    let stage = 0;
+    for (let i = 0; i < CALLOUT_BEATS.length; i++) {
+      if (time >= CALLOUT_BEATS[i].t0 && time < CALLOUT_BEATS[i].t1) {
+        stage = i;
+        break;
+      }
+    }
+    if (time >= 11.8) stage = 4;
+
+    // ---------------------------------------------------------------------
+    // 1. Callout banner + Left rail + Header formula highlights + Footer
+    // ---------------------------------------------------------------------
+    const beat = CALLOUT_BEATS[stage];
+    refs.callout.step.textContent = beat.step;
+    refs.callout.text.textContent = beat.text;
+    refs.callout.tag.textContent = beat.tag;
+    refs.callout.accent.setAttribute('fill', beat.color);
+    refs.callout.step.setAttribute('fill', beat.color);
+    refs.callout.tag.setAttribute('fill', beat.color === C.lilac ? C.lilacBright : C.pistachioBright);
+    refs.callout.box.setAttribute('stroke', beat.color === C.lilac ? '#6a569e' : '#3d7d69');
+
+    // Subtle crisp fade-in on stage switch (fast 0.2s)
+    const beatIntro = easeOutCubic(seg(time, beat.t0, beat.t0 + 0.22));
+    refs.callout.text.setAttribute('opacity', (0.35 + 0.65 * beatIntro).toFixed(3));
+
+    // Left rail highlight
+    refs.rail.forEach((r, idx) => {
+      const op = idx === stage ? 1.0 : idx < stage ? 0.62 : 0.22;
+      r.setAttribute('opacity', op.toFixed(2));
+    });
+
+    // Formula highlights
+    refs.eq.q.setAttribute('fill', stage >= 1 ? C.lilacBright : C.slateDim);
+    refs.eq.dot.setAttribute('fill', stage >= 1 ? C.white : C.slateDim);
+    refs.eq.k.setAttribute('fill', stage >= 1 ? (stage === 1 ? C.pistachioBright : C.ice) : C.slateDim);
+    refs.eq.softOpen.setAttribute('fill', stage >= 2 ? (stage === 2 ? C.pistachioBright : C.pistachio) : C.slateDim);
+    refs.eq.softClose.setAttribute('fill', stage >= 2 ? (stage === 2 ? C.pistachioBright : C.pistachio) : C.slateDim);
+    refs.eq.v.setAttribute('fill', stage >= 3 ? (stage === 3 ? C.pistachioBright : C.pistachio) : C.slateDim);
+    refs.eq.attn.setAttribute('fill', stage >= 4 ? C.white : C.slateDim);
+
+    // Footer progress & timecode
+    const frac = time / DURATION;
+    const fillW = 1150 * frac;
+    refs.timelineFill.setAttribute('width', fillW.toFixed(1));
+    refs.timelineDot.setAttribute('cx', (470 + fillW).toFixed(1));
+    refs.timecode.textContent = `00:${time.toFixed(1).padStart(4, '0')} / 00:15.0`;
+    refs.tlLbl.forEach((lbl, idx) => {
+      lbl.setAttribute('fill', idx === stage ? (idx <= 1 ? C.lilacBright : C.pistachioBright) : idx < stage ? C.ice : C.slateDim);
+    });
+
+    // ---------------------------------------------------------------------
+    // 2. ROW 1: TOKENS (0.0s .. 15.0s)
+    // ---------------------------------------------------------------------
+    const bankFocus = easeOutCubic(seg(time, 0.55, 1.15));
+    const pulseBank = 0.5 + 0.5 * Math.sin(time * 4.2);
+
+    refs.tokens.forEach((tr, i) => {
+      const tok = TOKENS[i];
+      // Visible even at t=0 (starts at 0.45 so frame 0 is never blank), locks to 1 by 0.5s
+      const appear = 0.45 + 0.55 * easeOutCubic(seg(time, i * 0.08, 0.40 + i * 0.08));
+      tr.g.setAttribute('opacity', appear.toFixed(3));
+
+      if (tok.isFocus) {
+        tr.card.setAttribute('fill', bankFocus > 0.3 ? 'url(#card-lilac)' : 'url(#card-navy)');
+        tr.card.setAttribute('stroke', bankFocus > 0.1 ? C.lilac : C.navyBorder);
+        tr.card.setAttribute('stroke-width', (1.8 + 1.2 * bankFocus).toFixed(2));
+        tr.halo.setAttribute('opacity', (bankFocus * (0.28 + 0.22 * pulseBank)).toFixed(3));
+        tr.brackets.setAttribute('opacity', bankFocus.toFixed(3));
+        tr.idxTxt.setAttribute('fill', bankFocus > 0.3 ? C.lilac : C.slateDim);
+      } else {
+        // Highlight river & flooded subtly once weights lock in (t >= 6.8s)
+        const wtBoost = easeOutCubic(seg(time, 6.8, 7.6));
+        if (tok.isPeak && wtBoost > 0) {
+          tr.card.setAttribute('stroke', C.pistachio);
+          tr.card.setAttribute('stroke-width', (1.8 + 0.9 * wtBoost).toFixed(2));
+          tr.idxTxt.setAttribute('fill', C.pistachio);
+        } else if (tok.isSecondary && wtBoost > 0) {
+          tr.card.setAttribute('stroke', C.pistachioMid);
+          tr.card.setAttribute('stroke-width', (1.8 + 0.5 * wtBoost).toFixed(2));
+          tr.idxTxt.setAttribute('fill', C.pistachioMid);
+        } else {
+          tr.card.setAttribute('stroke', C.navyBorder);
+          tr.card.setAttribute('stroke-width', '1.8');
+          tr.idxTxt.setAttribute('fill', C.slateDim);
+        }
+      }
+    });
+
+    // Ambiguous callout under "bank" (visible 0.9s .. 2.35s)
+    const ambIn = easeOutCubic(seg(time, 0.85, 1.25));
+    const ambOut = 1 - easeInOutCubic(seg(time, 2.15, 2.45));
+    refs.overlays.ambG.setAttribute('opacity', (ambIn * ambOut).toFixed(3));
+
+    // ---------------------------------------------------------------------
+    // 3. QUERY BUS & ROW 2: Q · K COMPARISONS (2.4s .. 5.8s+)
+    // ---------------------------------------------------------------------
+    const busDraw = easeInOutCubic(seg(time, 2.45, 4.75));
+    const busLen = refs.queryBus.busLen;
+    const busOffset = busLen * (1 - busDraw);
+    refs.queryBus.busPath.setAttribute('stroke-dasharray', busLen.toFixed(1));
+    refs.queryBus.busPath.setAttribute('stroke-dashoffset', busOffset.toFixed(1));
+    refs.queryBus.busGlow.setAttribute('stroke-dasharray', busLen.toFixed(1));
+    refs.queryBus.busGlow.setAttribute('stroke-dashoffset', busOffset.toFixed(1));
+    const busActiveOp = time >= 2.45 ? (stage === 1 ? 1.0 : 0.65) : 0;
+    refs.queryBus.busPath.setAttribute('opacity', busActiveOp.toFixed(2));
+    refs.queryBus.busGlow.setAttribute('opacity', (busActiveOp * 0.8).toFixed(2));
+
+    // q5 reference card on right
+    const q5Op = easeOutCubic(seg(time, 2.5, 3.0)) * (stage === 1 ? 1.0 : 0.78);
+    refs.queryBus.q5CardG.setAttribute('opacity', q5Op.toFixed(3));
+
+    // Traveling lilac pulse on query bus during step 2 (and gentle ambient pulse in step 5)
+    if (time >= 2.5 && time <= 5.6) {
+      const pu = busDraw < 1 ? busDraw : ((time - 4.75) * 0.65) % 1;
+      const pt = refs.queryBus.busPath.getPointAtLength(pu * busLen);
+      refs.queryBus.busPulse.setAttribute('cx', pt.x.toFixed(1));
+      refs.queryBus.busPulse.setAttribute('cy', pt.y.toFixed(1));
+      refs.queryBus.busPulseHalo.setAttribute('cx', pt.x.toFixed(1));
+      refs.queryBus.busPulseHalo.setAttribute('cy', pt.y.toFixed(1));
+      refs.queryBus.busPulse.setAttribute('opacity', '0.95');
+      refs.queryBus.busPulseHalo.setAttribute('opacity', '0.35');
+    } else if (time >= 12.2) {
+      const pu = ((time - 12.2) * 0.35) % 1;
+      const pt = refs.queryBus.busPath.getPointAtLength(pu * busLen);
+      refs.queryBus.busPulse.setAttribute('cx', pt.x.toFixed(1));
+      refs.queryBus.busPulse.setAttribute('cy', pt.y.toFixed(1));
+      refs.queryBus.busPulseHalo.setAttribute('cx', pt.x.toFixed(1));
+      refs.queryBus.busPulseHalo.setAttribute('cy', pt.y.toFixed(1));
+      refs.queryBus.busPulse.setAttribute('opacity', '0.55');
+      refs.queryBus.busPulseHalo.setAttribute('opacity', '0.18');
+    } else {
+      refs.queryBus.busPulse.setAttribute('opacity', '0');
+      refs.queryBus.busPulseHalo.setAttribute('opacity', '0');
+    }
+
+    // Per-column taps & Q·K cards
+    refs.qk.forEach((qr, i) => {
+      const tok = qr.tok;
+      const tapP = easeOutCubic(seg(time, tok.visitStart - 0.15, tok.visitStart + 0.12));
+      refs.queryBus.taps[i].tap.setAttribute('opacity', (tapP * busActiveOp).toFixed(3));
+      refs.queryBus.taps[i].nodeDot.setAttribute('opacity', (tapP * busActiveOp).toFixed(3));
+
+      const cardP = easeOutCubic(seg(time, tok.visitStart, tok.visitStart + 0.32));
+      // Dim low-scoring cards slightly once softmax resolves
+      const postSoftDim = tok.weight < 0.1 ? lerp(1, 0.56, easeOutCubic(seg(time, 7.0, 7.8))) : 1;
+      qr.g.setAttribute('opacity', (cardP * postSoftDim).toFixed(3));
+
+      const barP = easeOutQuart(seg(time, tok.visitStart + 0.08, tok.visitStart + 0.50));
+      qr.kBars.forEach(kb => {
+        const ch = kb.targetH * barP;
+        kb.bar.setAttribute('y', (kb.baseY - ch).toFixed(1));
+        kb.bar.setAttribute('height', ch.toFixed(1));
+      });
+
+      const scoreP = easeOutCubic(seg(time, tok.visitStart + 0.12, tok.visitStart + 0.55));
+      const curScore = tok.score * scoreP;
+      qr.scoreTxt.textContent = fmtSigned(curScore);
+      qr.scoreTxt.setAttribute('fill',
+        tok.score >= 2.0 ? C.pistachioBright :
+        tok.score >= 1.0 ? C.pistachio :
+        tok.score > 0 ? C.lilacBright : C.slate
+      );
+
+      if (tok.isPeak) {
+        const peakP = easeOutCubic(seg(time, tok.visitStart + 0.38, tok.visitStart + 0.72));
+        qr.card.setAttribute('stroke', peakP > 0.2 ? C.pistachio : C.navyBorder);
+        qr.card.setAttribute('stroke-width', (1.6 + 1.0 * peakP).toFixed(2));
+        if (qr.peakBadge) qr.peakBadge.setAttribute('opacity', peakP.toFixed(3));
+      } else if (tok.isSecondary) {
+        const secP = easeOutCubic(seg(time, tok.visitStart + 0.35, tok.visitStart + 0.65));
+        qr.card.setAttribute('stroke', secP > 0.2 ? C.pistachioMid : C.navyBorder);
+      } else if (tok.isFocus) {
+        qr.card.setAttribute('stroke', cardP > 0.2 ? C.lilac : C.navyBorder);
+      }
+    });
+
+    // ---------------------------------------------------------------------
+    // 4. SOFTMAX GATE & ROW 3: NORMALIZED WEIGHTS (5.8s .. 8.8s+)
+    // ---------------------------------------------------------------------
+    const gateP = easeOutCubic(seg(time, 5.8, 6.35));
+    refs.softGate.railLine.setAttribute('opacity', (gateP * 0.85).toFixed(3));
+    refs.softGate.softPill.setAttribute('opacity', gateP.toFixed(3));
+    refs.softGate.dropArrows.forEach((arr, i) => {
+      const aP = easeOutCubic(seg(time, 5.8 + i * 0.06, 6.25 + i * 0.06));
+      arr.setAttribute('opacity', aP.toFixed(3));
+    });
+    const sumBadgeP = easeOutCubic(seg(time, 6.45, 7.05));
+    refs.softGate.sumBadge.setAttribute('opacity', sumBadgeP.toFixed(3));
+
+    refs.weights.forEach((wr, i) => {
+      const tok = wr.tok;
+      const appear = easeOutCubic(seg(time, 6.1 + i * 0.07, 6.55 + i * 0.07));
+      const dimLow = tok.weight < 0.1 ? lerp(1, 0.54, easeOutCubic(seg(time, 7.2, 8.0))) : 1;
+      wr.g.setAttribute('opacity', (appear * dimLow).toFixed(3));
+
+      const fillP = easeOutQuart(seg(time, 6.35 + i * 0.06, 7.55 + i * 0.06));
+      const curW = tok.weight * fillP;
+      wr.numTxt.textContent = curW.toFixed(2);
+      wr.fillRect.setAttribute('width', (wr.barW * curW).toFixed(1));
+
+      if (tok.isPeak) {
+        wr.card.setAttribute('stroke', fillP > 0.4 ? C.pistachio : C.navyBorder);
+        wr.card.setAttribute('stroke-width', (1.6 + 1.2 * fillP).toFixed(2));
+        wr.numTxt.setAttribute('fill', C.pistachioBright);
+      } else if (tok.isSecondary) {
+        wr.card.setAttribute('stroke', fillP > 0.4 ? C.pistachioMid : C.navyBorder);
+        wr.card.setAttribute('stroke-width', (1.6 + 0.6 * fillP).toFixed(2));
+        wr.numTxt.setAttribute('fill', C.pistachio);
+      } else if (tok.isFocus) {
+        wr.card.setAttribute('stroke', fillP > 0.4 ? C.lilac : C.navyBorder);
+        wr.numTxt.setAttribute('fill', C.lilacBright);
+      } else {
+        wr.numTxt.setAttribute('fill', C.slate);
+      }
+    });
+
+    // "82% ON WATER CUES" callout (visible 7.3s .. 15.0s, slightly softer once output takes focus)
+    const fCallIn = easeOutCubic(seg(time, 7.35, 7.85));
+    const fCallFade = lerp(1.0, 0.72, easeOutCubic(seg(time, 11.8, 12.4)));
+    refs.overlays.focusG.setAttribute('opacity', (fCallIn * fCallFade).toFixed(3));
+
+    // ---------------------------------------------------------------------
+    // 5. ROW 4: WEIGHTED VALUES & CONDUITS -> SIGMA (8.8s .. 11.8s+)
+    // ---------------------------------------------------------------------
+    refs.valueArrows.forEach((arr, i) => {
+      const aP = easeOutCubic(seg(time, 8.8 + i * 0.05, 9.2 + i * 0.05));
+      arr.setAttribute('opacity', aP.toFixed(3));
+    });
+
+    refs.featLegend.setAttribute('opacity', easeOutCubic(seg(time, 9.0, 9.5)).toFixed(3));
+
+    refs.values.forEach((vr, i) => {
+      const tok = vr.tok;
+      const appear = easeOutCubic(seg(time, 8.9 + i * 0.06, 9.35 + i * 0.06));
+      const dimLow = tok.weight < 0.1 ? lerp(1, 0.50, easeOutCubic(seg(time, 9.6, 10.2))) : 1;
+      vr.g.setAttribute('opacity', (appear * dimLow).toFixed(3));
+
+      const scaleP = easeOutQuart(seg(time, 9.2 + i * 0.06, 10.15 + i * 0.06));
+      vr.vBars.forEach(vb => {
+        const ch = vb.targetH * scaleP;
+        vb.fill.setAttribute('y', (vb.baseY - ch).toFixed(1));
+        vb.fill.setAttribute('height', ch.toFixed(1));
+      });
+
+      if (tok.isPeak) {
+        vr.card.setAttribute('stroke', scaleP > 0.3 ? C.pistachio : C.navyBorder);
+        vr.card.setAttribute('stroke-width', (1.6 + 1.0 * scaleP).toFixed(2));
+      } else if (tok.isSecondary) {
+        vr.card.setAttribute('stroke', scaleP > 0.3 ? C.pistachioMid : C.navyBorder);
+      } else if (tok.isFocus) {
+        vr.card.setAttribute('stroke', scaleP > 0.3 ? C.lilac : C.navyBorder);
+      }
+    });
+
+    // Conduits drawing from values into Sigma (9.65s .. 11.0s)
+    const condDraw = easeInOutCubic(seg(time, 9.65, 10.95));
+    refs.conduits.forEach(cd => {
+      if (cd.isDashed) {
+        cd.path.setAttribute('opacity', (condDraw * 0.55).toFixed(3));
+        cd.glow.setAttribute('opacity', '0');
+      } else {
+        const off = cd.len * (1 - condDraw);
+        cd.path.setAttribute('stroke-dasharray', cd.len.toFixed(1));
+        cd.path.setAttribute('stroke-dashoffset', off.toFixed(1));
+        cd.path.setAttribute('opacity', condDraw > 0 ? '0.96' : '0');
+        cd.glow.setAttribute('stroke-dasharray', cd.len.toFixed(1));
+        cd.glow.setAttribute('stroke-dashoffset', off.toFixed(1));
+        cd.glow.setAttribute('opacity', condDraw > 0 ? '1' : '0');
+      }
+
+      // Deterministic signal pulses flowing along active weighted conduits
+      const pulseVis = easeOutCubic(seg(time, 10.4, 10.9));
+      cd.pulses.forEach(p => {
+        if (pulseVis <= 0) {
+          p.halo.setAttribute('opacity', '0');
+          p.core.setAttribute('opacity', '0');
+          return;
+        }
+        const speed = cd.tok.isPeak ? 0.52 : cd.tok.isSecondary ? 0.44 : 0.38;
+        const u = ((time - 10.4) * speed + p.offset) % 1;
+        const pt = cd.path.getPointAtLength(u * cd.len);
+        const edgeFade = Math.sin(u * Math.PI);
+        p.halo.setAttribute('cx', pt.x.toFixed(1));
+        p.halo.setAttribute('cy', pt.y.toFixed(1));
+        p.core.setAttribute('cx', pt.x.toFixed(1));
+        p.core.setAttribute('cy', pt.y.toFixed(1));
+        p.halo.setAttribute('opacity', (pulseVis * edgeFade * 0.35).toFixed(3));
+        p.core.setAttribute('opacity', (pulseVis * edgeFade * 0.95).toFixed(3));
+      });
+    });
+
+    // Summation hub & output stem
+    const sumP = easeOutCubic(seg(time, 10.55, 11.15));
+    const sumPulse = 0.5 + 0.5 * Math.sin((time - 10.6) * 5.0);
+    refs.sumHub.sumG.setAttribute('opacity', sumP.toFixed(3));
+    refs.sumHub.sumRing.setAttribute('opacity', (sumP * (0.25 + 0.45 * sumPulse)).toFixed(3));
+    refs.sumHub.outStem.setAttribute('opacity', easeOutCubic(seg(time, 11.2, 11.65)).toFixed(3));
+
+    // "thickest paths lead the blend" callout
+    const sumCallP = easeOutCubic(seg(time, 10.1, 10.65));
+    refs.overlays.sumCallG.setAttribute('opacity', (sumCallP * (stage === 3 ? 1.0 : 0.72)).toFixed(3));
+
+    // ---------------------------------------------------------------------
+    // 6. ROW 5: CONTEXTUAL OUTPUT PANEL (11.55s .. 15.0s)
+    // ---------------------------------------------------------------------
+    const outAppear = easeOutCubic(seg(time, 11.55, 12.15));
+    refs.output.g.setAttribute('opacity', outAppear.toFixed(3));
+
+    // Stacked mixture bar segments
+    const mixP = easeOutQuart(seg(time, 11.85, 12.75));
+    refs.output.mixSegs.forEach((ms, idx) => {
+      const localP = clamp01((mixP * 1.25) - idx * 0.10);
+      ms.r.setAttribute('width', (ms.targetW * localP).toFixed(1));
+      ms.t.setAttribute('opacity', easeOutCubic(seg(localP, 0.55, 1.0)).toFixed(3));
+    });
+
+    // Context shift 4-bar morph: RAW_BANK -> OUT_BANK
+    const shiftP = easeInOutCubic(seg(time, 12.15, 13.15));
+    refs.output.outBars.forEach(ob => {
+      const val = lerp(ob.rawVal, ob.targetVal, shiftP);
+      const bh = val * refs.output.chartMaxH;
+      ob.bar.setAttribute('y', (refs.output.chartBaseY - bh).toFixed(1));
+      ob.bar.setAttribute('height', bh.toFixed(1));
+    });
+    const deltaP = easeOutCubic(seg(time, 12.85, 13.35));
+    refs.output.deltaW.setAttribute('opacity', deltaP.toFixed(3));
+    refs.output.deltaF.setAttribute('opacity', deltaP.toFixed(3));
+
+    // Resolved meaning Bay 3
+    const resP = easeOutCubic(seg(time, 12.55, 13.25));
+    refs.output.b3G.setAttribute('opacity', resP.toFixed(3));
+  }
+
+  // =========================================================================
+  // PLAYBACK ENGINE: AUTO-LOOP + DETERMINISTIC window.seek(seconds)
+  // =========================================================================
+
+  let isFrozen = false;
+  let rafId = null;
+  let startMs = null;
+
+  function tick(now) {
+    if (isFrozen) return;
+    if (startMs === null) startMs = now;
+    const elapsed = ((now - startMs) / 1000) % DURATION;
+    render(elapsed);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  window.seek = function seek(seconds) {
+    isFrozen = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const clamped = Math.max(0, Math.min(DURATION, Number(seconds) || 0));
+    render(clamped);
+    return clamped;
+  };
+
+  window.play = function play(fromSeconds) {
+    isFrozen = false;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    const offset = typeof fromSeconds === 'number'
+      ? Math.max(0, Math.min(DURATION, fromSeconds))
+      : 0;
+    startMs = performance.now() - offset * 1000;
+    render(offset);
+    rafId = requestAnimationFrame(tick);
+  };
+
+  // Initial synchronous frame + automatic looping playback
+  render(0);
+  rafId = requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+@font-face {
+  font-family: Archivo;
+  src: url(Archivo.ttf);
+}
+@font-face {
+  font-family: Mono;
+  src: url(SpaceMono-Regular.ttf);
+}
+:root {
+  color-scheme: dark;
+  font:
+    18px/1.53 Archivo,
+    Arial;
+  background: #101012;
+  color: #f5f3ed;
+}
+body {
+  width: min(90%, 920px);
+  margin: 38px auto 110px;
+}
+a {
+  color: #ff896a;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  color: #fff;
+}
+h1,
+h2 {
+  letter-spacing: -0.05em;
+  line-height: 1.04;
+  font-weight: 600;
+}
+h1 {
+  font-size: clamp(50px, 7vw, 100px);
+  margin: 50px 0 20px;
+}
+h2 {
+  font-size: clamp(28px, 4vw, 48px);
+  margin: 38px 0 15px;
+}
+nav,
+small {
+  font: 14px Mono;
+  letter-spacing: 0.025em;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+small {
+  color: #ff896a;
+}
+p,
+li {
+  color: #c6c6cb;
+  margin: 12px 0;
+}
+section {
+  margin-top: 42px;
+  padding-top: 26px;
+  border-top: 1px solid #44444a;
+}
+.lead {
+  font-size: clamp(20px, 3vw, 26px);
+  max-width: 820px;
+}
+img {
+  width: 100%;
+  border-radius: 8px;
+  display: block;
+  margin: 30px 0 20px;
+}
+pre {
+  white-space: pre-wrap;
+  background: #202023;
+  padding: 20px;
+  border-radius: 6px;
+  line-height: 1.65;
+  font: 15px/1.7 Mono;
+}
+button {
+  color: #151514;
+  font: 600 16px Archivo;
+  padding: 11px 20px;
+  background: #ff896a;
+  border: 0;
+  border-radius: 40px;
+  cursor: pointer;
+}

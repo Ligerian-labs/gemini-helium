@@ -1,0 +1,15 @@
+{
+  "tracks": 870,
+  "durations": {
+    "10s": 870
+  },
+  "infinite": 870,
+  "matching_value_endpoints": 870,
+  "group_ids": 99,
+  "scripts": 0,
+  "external_refs": [],
+  "different_pixels_at_10s": 120,
+  "total_pixels": 2073600,
+  "peak_delta_8bit": 45,
+  "rmse_8bit": 0.024637
+}

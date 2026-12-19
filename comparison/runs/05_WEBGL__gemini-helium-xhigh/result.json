@@ -1,0 +1,30 @@
+{
+  "model": "gemini-helium-xhigh",
+  "study": "05_WEBGL",
+  "start": "2026-12-19T15:44:25.675321+00:00",
+  "prompt_sha256": "7ba6f5d06c407c2b8523ad87886d4cdcc3587a05ab039fedc02e291dd126ae25",
+  "deliverable": "index.html",
+  "interrupted_sha256": "48692f9fdb1dc572444c160d01942c3f28cdb3cfca30d61ef7bdd142724c264a",
+  "resume_time": "2026-12-19T16:00:23.396146+00:00",
+  "before_last_event_s": 220.34,
+  "continuation": "Continue the interrupted session on the originally supplied task. Retain all original constraints and use only this working directory. Reuse your work so far. If the file is already complete, finish without rewriting. No extra tasks, no external services and no memory access.",
+  "seconds": null,
+  "continuation_seconds": 287.25,
+  "end": "2026-12-19T16:05:10.645530+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-helium-xhigh"
+  },
+  "same_session": true,
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 275287,
+    "output_tokens": 132318,
+    "thinking_tokens": 29973,
+    "cache_read_tokens": 2003397,
+    "total_tokens": 407605
+  },
+  "sha256": "4749b1c1d2281c50a4ff2713984c538674785ad028af1ac43558f28fc712c2da",
+  "bytes": 51312
+}

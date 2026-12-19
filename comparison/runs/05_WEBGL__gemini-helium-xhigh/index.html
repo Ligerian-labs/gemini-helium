@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title></title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    width: 100vw;
+    height: 100vh;
+    max-width: 177.777778vh;
+    max-height: 56.25vw;
+    display: block;
+    background: #000;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const WIDTH = 1920;
+  const HEIGHT = 1080;
+  const DURATION = 10.0;
+
+  const canvas = document.getElementById('c');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+
+  const ctxAttrs = {
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance'
+  };
+
+  let gl = canvas.getContext('webgl2', ctxAttrs);
+  const isWebGL2 = !!gl;
+  if (!gl) {
+    gl = canvas.getContext('webgl', ctxAttrs) || canvas.getContext('experimental-webgl', ctxAttrs);
+  }
+  if (!gl) return;
+
+  // Detect true FP16 HDR render target support, with packed RGBA8 fallback
+  let hdrMode = 1.0; // 0.0 = linear FP16, 1.0 = Reinhard-packed RGBA8
+  let texInternal = gl.RGBA;
+  let texType = gl.UNSIGNED_BYTE;
+  const texFilter = gl.LINEAR;
+
+  function testFloatRT(internalFormat, type) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 16, 16, 0, gl.RGBA, type, null);
+    } catch (_) {
+      gl.deleteTexture(tex);
+      return false;
+    }
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(tex);
+    return ok;
+  }
+
+  if (isWebGL2) {
+    const extCBF = gl.getExtension('EXT_color_buffer_float');
+    const extCBHF = gl.getExtension('EXT_color_buffer_half_float');
+    if ((extCBF || extCBHF) && testFloatRT(gl.RGBA16F, gl.HALF_FLOAT)) {
+      texInternal = gl.RGBA16F;
+      texType = gl.HALF_FLOAT;
+      hdrMode = 0.0;
+    }
+  } else {
+    const extHF = gl.getExtension('OES_texture_half_float');
+    const extHFL = gl.getExtension('OES_texture_half_float_linear');
+    const extCBHF = gl.getExtension('EXT_color_buffer_half_float');
+    if (extHF && extHFL && extCBHF && testFloatRT(gl.RGBA, extHF.HALF_FLOAT_OES)) {
+      texInternal = gl.RGBA;
+      texType = extHF.HALF_FLOAT_OES;
+      hdrMode = 0.0;
+    }
+  }
+
+  // Fullscreen triangle vertex shader (GLSL ES 1.00 compatible across WebGL1 & WebGL2)
+  const VERT_SRC = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const HDR_CODEC = `
+    uniform float uHdrMode;
+    vec3 encodeHDR(vec3 c) {
+      c = max(c, vec3(0.0));
+      if (uHdrMode < 0.5) return c;
+      return min(c / (c + vec3(1.0)), vec3(0.988));
+    }
+    vec3 decodeHDR(vec3 c) {
+      if (uHdrMode < 0.5) return max(c, vec3(0.0));
+      vec3 cl = clamp(c, vec3(0.0), vec3(0.988));
+      return cl / max(vec3(1.0) - cl, vec3(0.012));
+    }
+  `;
+
+  // =========================================================================
+  // PASS 1: SCENE RAYTRACER / ATMOSPHERE / ECLIPSE / MOUNTAINS / STACKS / SEA
+  // =========================================================================
+  const SCENE_FRAG = `
+    precision highp float;
+
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform vec2 uRes;
+    ${HDR_CODEC}
+
+    const float PI = 3.14159265359;
+    const float SUN_ELEV = 0.214; // ~12.26 deg above horizon
+    const float MOON_R = 0.146;   // colossal ~8.4 deg radius (~16.7 deg diameter)
+
+    float spow(float a, float b) {
+      return pow(max(a, 1e-6), b);
+    }
+
+    vec2 rot2(vec2 p) {
+      return vec2(0.80 * p.x + 0.60 * p.y, -0.60 * p.x + 0.80 * p.y);
+    }
+
+    // Trig-free hashes (stable across ANGLE / SwiftShader / Metal)
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    vec3 hash33(vec3 p3) {
+      p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+      p3 += dot(p3, p3.yxz + 33.33);
+      return fract((p3.xxy + p3.yxx) * p3.zyx);
+    }
+
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      float a = hash12(i);
+      float b = hash12(i + vec2(1.0, 0.0));
+      float c = hash12(i + vec2(0.0, 1.0));
+      float d = hash12(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    float fbm3(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 3; i++) {
+        v += a * vnoise(p);
+        p = rot2(p) * 2.09 + vec2(7.1, 11.3);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float fbm4(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p = rot2(p) * 2.07 + vec2(13.1, 7.7);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float fbm5(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 5; i++) {
+        v += a * vnoise(p);
+        p = rot2(p) * 2.03 + vec2(19.3, 11.7);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float ridge1D(float x, float seed) {
+      float sum = 0.0;
+      float amp = 0.55;
+      float freq = 1.0;
+      float weight = 1.0;
+      for (int i = 0; i < 6; i++) {
+        float n = vnoise(vec2(x * freq + seed * 17.3, seed * 3.7 + float(i) * 4.13));
+        float r = 1.0 - abs(n * 2.0 - 1.0);
+        r = r * r;
+        sum += r * amp * weight;
+        weight = clamp(r * 1.55, 0.25, 1.0);
+        freq *= 2.09;
+        amp *= 0.49;
+      }
+      return sum;
+    }
+
+    vec3 getSunDir() {
+      return normalize(vec3(0.015, sin(SUN_ELEV), cos(SUN_ELEV)));
+    }
+
+    // Distortion-free tangent basis around the eclipsed sun direction
+    void sunBasis(vec3 sunDir, out vec3 sRight, out vec3 sUp) {
+      sRight = normalize(cross(vec3(0.0, 1.0, 0.0), sunDir));
+      sUp = cross(sunDir, sRight);
+    }
+
+    // =========================================================================
+    // DEEP INDIGO-OBSIDIAN DUSK SKY & ATMOSPHERIC SCATTERING
+    // =========================================================================
+    vec3 evalAtmosphere(vec3 rd, vec3 sunDir) {
+      float y = clamp(rd.y, 0.0, 1.0);
+      float mu = max(dot(rd, sunDir), 0.0);
+
+      vec3 rdFlat = normalize(vec3(rd.x, 0.0001, rd.z));
+      vec3 sunFlat = normalize(vec3(sunDir.x, 0.0, sunDir.z));
+      float azMu = max(dot(rdFlat, sunFlat), 0.0);
+
+      vec3 zenithCol = vec3(0.0012, 0.0042, 0.0165);
+      vec3 upperMid  = vec3(0.0048, 0.0145, 0.0365);
+      vec3 lowerMid  = vec3(0.0145, 0.0295, 0.0525);
+      vec3 horCool   = vec3(0.034, 0.034, 0.048);
+
+      vec3 sky = mix(upperMid, zenithCol, spow(y, 0.54));
+      sky = mix(lowerMid, sky, smoothstep(0.0, 0.34, y));
+      sky = mix(horCool, sky, smoothstep(0.0, 0.135, y));
+
+      // Restrained golden-amber dusk belt concentrated along the horizon beneath the eclipse
+      float horBand = exp(-y * 17.5);
+      float horWide = exp(-y * 7.2);
+      vec3 warmBand = mix(vec3(0.075, 0.032, 0.016), vec3(0.42, 0.19, 0.052), spow(azMu, 4.2));
+      sky += warmBand * horBand * (0.14 + 0.92 * spow(azMu, 3.0));
+      sky += vec3(0.095, 0.042, 0.016) * horWide * spow(azMu, 4.6);
+
+      // Subtle molten amber horizon core directly under the solar disc
+      float underSun = exp(-y * 28.0) * spow(azMu, 12.0);
+      sky += vec3(0.62, 0.30, 0.088) * underSun * 0.72;
+
+      // Tight atmospheric Mie glow keeping outer sky deep velvet indigo
+      float mieBroad = spow(mu, 8.5);
+      float mieMid = spow(mu, 20.0);
+      sky += vec3(0.046, 0.023, 0.010) * mieBroad * (0.5 + 0.5 * (1.0 - y));
+      sky += vec3(0.115, 0.058, 0.018) * mieMid * 0.58;
+
+      float shadowCool = smoothstep(0.16, 0.78, y) * (1.0 - mieBroad);
+      sky = mix(sky, zenithCol * 0.65, shadowCool * 0.62);
+
+      return sky;
+    }
+
+    // Thin high-altitude twilight cirrus / alien dusk wisps
+    vec4 evalClouds(vec3 rd, vec3 sunDir, float time, bool cheap) {
+      if (rd.y <= 0.006) return vec4(0.0);
+
+      float invY = 1.0 / (rd.y + 0.14);
+      vec2 p1 = rd.xz * invY * 0.78 + vec2(time * 0.012, -time * 0.008);
+      vec2 p2 = rd.xz * invY * 1.55 + vec2(time * 0.019 + 9.2, -time * 0.005 + 4.1);
+      p1.x *= 0.38;
+      p2.x *= 0.46;
+
+      float w1 = cheap ? fbm4(p1 * 1.05) : fbm5(p1 * 1.05);
+      float warp = w1 * 0.90;
+      float band1 = fbm4(p1 * vec2(1.4, 2.3) + vec2(warp, -warp * 0.55));
+      float band2 = cheap ? 0.42 : fbm4(p2 * vec2(1.75, 2.8) + vec2(-warp * 0.65, warp * 0.4));
+
+      float d = band1 * 0.68 + band2 * 0.32;
+      float dens = smoothstep(0.51, 0.85, d);
+      float elevMask = smoothstep(0.015, 0.105, rd.y) * smoothstep(0.84, 0.22, rd.y);
+      dens *= elevMask;
+
+      float mu = max(dot(rd, sunDir), 0.0);
+      float ang = acos(clamp(mu, -1.0, 1.0));
+      // Keep the black eclipse silhouette & inner corona crystal clean
+      dens *= mix(0.10, 1.0, smoothstep(MOON_R * 1.15, MOON_R * 2.5, ang));
+      if (dens < 0.002) return vec4(0.0);
+
+      float g = 0.72;
+      float hg = (1.0 - g * g) / spow(max(1.0 + g * g - 2.0 * g * mu, 0.025), 1.5);
+      float edgeSample = cheap ? d : fbm4((p1 + normalize(sunDir.xz + vec2(0.0001)) * 0.09) * vec2(1.4, 2.3) + vec2(warp, -warp * 0.55));
+      float silverEdge = clamp((d - edgeSample) * 4.4 + 0.30, 0.0, 1.0);
+
+      vec3 darkBase = mix(vec3(0.004, 0.008, 0.017), vec3(0.014, 0.018, 0.028), smoothstep(0.32, 0.05, rd.y));
+      vec3 duskRim = mix(vec3(0.45, 0.21, 0.06), vec3(1.10, 0.62, 0.20), spow(mu, 4.5));
+      float lit = clamp(0.10 + silverEdge * 0.85, 0.0, 1.0) * (0.045 + 0.16 * hg) * smoothstep(0.50, 0.03, rd.y * 0.9);
+      lit += spow(mu, 14.0) * (1.0 - dens * 0.65) * 0.42;
+
+      vec3 cloudCol = mix(darkBase, duskRim, clamp(lit * 0.55, 0.0, 0.90)) + duskRim * lit * 0.22;
+      return vec4(cloudCol, dens * 0.62);
+    }
+
+    // =========================================================================
+    // FAINT PINPOINT STARFIELD (3D spherical cell grid, zero pole distortion)
+    // =========================================================================
+    vec3 evalStars(vec3 rd, vec3 sunDir, float time, float cloudAlpha) {
+      if (rd.y < 0.025) return vec3(0.0);
+
+      float mu = dot(rd, sunDir);
+      float ang = acos(clamp(mu, -1.0, 1.0));
+      float vis = smoothstep(0.04, 0.24, rd.y)
+                * (1.0 - cloudAlpha * 0.94)
+                * smoothstep(MOON_R * 1.48, MOON_R * 2.75, ang);
+      if (vis < 0.005) return vec3(0.0);
+
+      vec3 col = vec3(0.0);
+
+      // Layer 1: sparse crisp twilight stars
+      {
+        float scale = 155.0;
+        vec3 id = floor(rd * scale);
+        vec3 rnd = hash33(id);
+        if (rnd.x > 0.935) {
+          vec3 starDir = normalize(id + 0.28 + 0.44 * rnd);
+          float d = length(rd - starDir) * scale;
+          float b = smoothstep(0.22, 0.012, d);
+          float mag = spow((rnd.x - 0.935) / 0.065, 2.0);
+          float twinkle = 0.78 + 0.22 * sin(time * (1.1 + rnd.y * 2.6) + rnd.z * 57.0);
+          vec3 tint = mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.90, 0.72), rnd.y);
+          col += tint * b * (0.14 + 0.92 * mag) * twinkle;
+        }
+      }
+
+      // Layer 2: dense whisper-faint dust stars
+      {
+        float scale = 285.0;
+        vec3 id = floor(rd * scale + 17.3);
+        vec3 rnd = hash33(id + 41.7);
+        if (rnd.x > 0.91) {
+          vec3 starDir = normalize(id + 0.28 + 0.44 * rnd);
+          float d = length(rd - starDir) * scale;
+          float b = smoothstep(0.22, 0.018, d);
+          float mag = spow((rnd.x - 0.91) / 0.09, 2.4);
+          float twinkle = 0.82 + 0.18 * sin(time * (0.8 + rnd.z * 2.4) + rnd.y * 43.0);
+          vec3 tint = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.94, 0.84), rnd.z);
+          col += tint * b * (0.06 + 0.34 * mag) * twinkle;
+        }
+      }
+
+      return col * vis * 0.65;
+    }
+
+    // =========================================================================
+    // COLOSSAL BLACK SOLAR ECLIPSE & SCULPTED GOLD CORONA
+    // =========================================================================
+    vec3 evalEclipseCorona(vec3 rd, vec3 sunDir, float time, bool cheap, out float moonMask) {
+      moonMask = 0.0;
+      float mu = dot(rd, sunDir);
+      if (mu < 0.18) return vec3(0.0);
+
+      vec3 sRight, sUp;
+      sunBasis(sunDir, sRight, sUp);
+      vec2 lp = vec2(dot(rd, sRight), dot(rd, sUp)) / max(mu, 0.18);
+      float rawR = length(lp);
+      float ang = (rawR > 1e-5) ? atan(lp.y, lp.x) : 0.0;
+
+      // Microscopic organic lunar limb relief
+      float limbNoise = (vnoise(vec2(ang * 26.0, 3.1)) - 0.5) * 0.00075
+                      + (vnoise(vec2(ang * 64.0, 9.7)) - 0.5) * 0.00038;
+      float limbR = MOON_R + limbNoise;
+      float aa = cheap ? 0.0026 : 0.0011;
+      moonMask = 1.0 - smoothstep(limbR - aa, limbR + aa * 0.7, rawR);
+
+      float d = max(rawR - limbR, 0.0);
+      float dNorm = d / MOON_R;
+
+      // Tilted solar magnetic axis (~15 deg) for graceful asymmetric helmet streamers
+      float tilt = 0.26;
+      float angT = ang - tilt;
+      float eqSin = sin(angT);
+      float eqCos = cos(angT);
+      float dipoleWarp = eqSin * eqCos * 0.48 * smoothstep(0.0, 1.25, dNorm);
+      float angFlow = angT + dipoleWarp;
+      float radialTime = time * 0.075;
+      float logR = log(max(dNorm + 0.06, 0.06));
+
+      float eqMask = spow(abs(eqCos), 2.1);
+      float polarMask = spow(abs(eqSin), 3.6);
+      float wingAsym = 1.0 + 0.22 * sin(angT + 0.55) + 0.14 * cos(2.0 * angT - 0.8);
+
+      float f1 = fbm4(vec2(sin(angFlow) * 4.5 + cos(angFlow * 2.0) * 0.9, logR * 1.15 - radialTime));
+      float f2 = fbm4(vec2(cos(angFlow * 3.0) * 2.9 + sin(angFlow * 5.0) * 1.6, logR * 1.6 - radialTime * 1.4 + 4.3));
+      float fineRays = cheap ? 0.5 : fbm4(vec2(angFlow * 11.5 + 11.2, logR * 1.75 - radialTime * 1.7));
+      float fineStreaks = cheap ? 0.5 : vnoise(vec2(angFlow * 28.0 + 3.7, logR * 0.85 - radialTime * 1.1));
+
+      // High-contrast silky magnetic streamer ridges with dark voids between plumes
+      float streamerCore = spow(smoothstep(0.28, 0.84, f1), 1.6) * (0.55 + 0.85 * f2);
+      float rayStructure = mix(0.18, 1.85, streamerCore) * mix(0.55, 1.45, fineRays) * mix(0.75, 1.32, fineStreaks);
+      float polarPlumes = polarMask * (0.10 + 0.58 * spow(fineStreaks, 1.8)) * exp(-dNorm * 2.8);
+
+      // Sweeping horizontal equatorial wings extending far farther than polar brushes
+      float eqStretch = mix(1.38, 0.50, eqMask);
+      float dScaled = dNorm * eqStretch;
+
+      float fallInner = exp(-dNorm * 14.0);
+      float fallMid   = 1.0 / spow(dScaled + 0.13, 2.55);
+      float fallOuter = 1.0 / spow(dScaled + 0.30, 1.92);
+      float outerCut  = smoothstep(2.65, 0.40, dScaled);
+
+      float coronaScalar =
+          fallInner * 0.78 * (0.62 + 0.58 * rayStructure)
+        + fallMid   * 0.042 * mix(0.28, 1.55, eqMask) * wingAsym * rayStructure * outerCut
+        + fallOuter * 0.036 * (0.30 + 0.70 * eqMask) * outerCut
+        + polarPlumes * 0.34;
+
+      // Rich gold-amber-copper temperature ramp
+      vec3 cWhite  = vec3(1.0, 0.92, 0.68);
+      vec3 cGold   = vec3(1.0, 0.69, 0.22);
+      vec3 cAmber  = vec3(0.84, 0.39, 0.095);
+      vec3 cBronze = vec3(0.32, 0.12, 0.035);
+      vec3 corCol = mix(cWhite, cGold, smoothstep(0.0, 0.13, dNorm));
+      corCol = mix(corCol, cAmber, smoothstep(0.11, 0.52, dNorm));
+      corCol = mix(corCol, cBronze, smoothstep(0.45, 1.55, dNorm));
+      vec3 col = corCol * coronaScalar * 0.96;
+
+      // Crisp incandescent chromosphere rim (softened inside water reflections)
+      float chromo = exp(-d * (cheap ? 115.0 : 300.0));
+      float chromoRim = exp(-d * (cheap ? 48.0 : 86.0));
+      float p = clamp(time / 10.0, 0.0, 1.0);
+      float arcA = 0.58 - p * 0.18;
+      float arcB = -2.42 + p * 0.14;
+      float lobeA = spow(max(cos(ang - arcA), 0.0), 14.0) * (1.25 - 0.65 * smoothstep(0.0, 0.62, p));
+      float lobeB = spow(max(cos(ang - arcB), 0.0), 18.0) * (0.25 + 0.88 * smoothstep(0.30, 0.95, p));
+      float lowerGlow = spow(max(cos(ang + PI * 0.5), 0.0), 5.0) * 0.32;
+
+      float chromoAmp = cheap ? 0.62 : 1.0;
+      col += vec3(1.0, 0.86, 0.52) * chromo * chromoAmp * (2.2 + 2.4 * lobeA + 1.6 * lobeB + 0.55 * lowerGlow);
+      col += vec3(0.98, 0.56, 0.14) * chromoRim * chromoAmp * (0.48 + 0.85 * lobeA + 0.52 * lobeB + 0.28 * lowerGlow);
+
+      // Subtle ruby-amber solar prominences anchored on the limb
+      if (!cheap) {
+        float prom1 = spow(max(cos(ang - 1.24), 0.0), 260.0) * exp(-d * 135.0);
+        float prom2 = spow(max(cos(ang + 1.88), 0.0), 320.0) * exp(-d * 145.0);
+        col += vec3(1.0, 0.26, 0.07) * (prom1 * 2.2 + prom2 * 1.8);
+      }
+
+      // Evolving diamond-ring grazing flares across the 10-second timeline
+      vec2 beadA = vec2(cos(arcA), sin(arcA)) * limbR;
+      float dBeadA = length(lp - beadA) / MOON_R;
+      float beadStrengthA = (0.45 - 0.35 * smoothstep(0.0, 0.65, p));
+      col += vec3(1.0, 0.86, 0.52) * exp(-dBeadA * 28.0) * beadStrengthA * 2.4;
+      col += vec3(1.0, 0.62, 0.18) * exp(-dBeadA * 8.0) * beadStrengthA * 0.42;
+
+      vec2 beadB = vec2(cos(arcB), sin(arcB)) * limbR;
+      float dBeadB = length(lp - beadB) / MOON_R;
+      float beadStrengthB = (0.05 + 0.34 * smoothstep(0.32, 1.0, p));
+      col += vec3(1.0, 0.85, 0.50) * exp(-dBeadB * 30.0) * beadStrengthB * 2.0;
+      col += vec3(1.0, 0.58, 0.16) * exp(-dBeadB * 8.5) * beadStrengthB * 0.35;
+
+      // Profound obsidian-black eclipsing disc with whisper-faint edge wrap
+      if (moonMask > 0.001) {
+        vec2 u = lp / limbR;
+        float r2 = clamp(dot(u, u), 0.0, 1.0);
+        float mare = fbm4(u * 2.6 + vec2(1.7, -2.3));
+        vec3 moonCol = vec3(0.0005, 0.0010, 0.0024) * (0.75 + 0.5 * mare);
+        float edgeWrap = spow(r2, 26.0) * (0.009 + 0.024 * (lobeA + lobeB));
+        moonCol += vec3(0.95, 0.58, 0.18) * edgeWrap;
+        col = mix(col, moonCol, moonMask);
+      }
+
+      return col;
+    }
+
+    // =========================================================================
+    // 3D CYLINDRICAL MOUNTAIN RIDGE LAYERS (REAL PARALLAX + MATCHING REFLECTIONS)
+    // =========================================================================
+    float layerHeight(int idx, float az) {
+      if (idx == 0) {
+        float valley = smoothstep(0.06, 0.35, abs(az - 0.01));
+        float flanks = smoothstep(0.16, 0.72, abs(az + 0.03));
+        float r1 = ridge1D(az * 6.8, 1.13);
+        float r2 = ridge1D(az * 15.0, 4.71);
+        float dL = (az + 0.44) / 0.16;
+        float dR = (az - 0.49) / 0.19;
+        float peakL = exp(-(dL * dL)) * 42.0;
+        float peakR = exp(-(dR * dR)) * 34.0;
+        float saddle = (0.4 + 2.4 * r2) * (1.0 - valley);
+        return (12.0 + 46.0 * r1 + 12.0 * r2) * valley + flanks * 22.0 + peakL + peakR + saddle;
+      } else if (idx == 1) {
+        float open = smoothstep(0.17, 0.42, abs(az - 0.005));
+        float dL = (az + 0.42) / 0.15;
+        float dR = (az - 0.46) / 0.16;
+        float leftMass = exp(-(dL * dL)) * 20.0;
+        float rightMass = exp(-(dR * dR)) * 22.0;
+        float r1 = ridge1D(az * 9.0, 8.21);
+        float r2 = ridge1D(az * 21.0, 2.93);
+        return max((5.0 + 26.0 * r1 + 6.5 * r2) * open + leftMass + rightMass - 1.5, -1.0);
+      } else {
+        float channel = smoothstep(0.28, 0.56, abs(az + 0.01));
+        float r1 = ridge1D(az * 10.6, 13.57);
+        float r2 = ridge1D(az * 24.0, 6.43);
+        float dL = (az + 0.52) / 0.13;
+        float dR = (az - 0.55) / 0.14;
+        float leftCape = exp(-(dL * dL)) * 9.5;
+        float rightCape = exp(-(dR * dR)) * 12.0;
+        return max((2.0 + 14.5 * r1 + 4.0 * r2) * channel + leftCape + rightCape - 1.4, -1.0);
+      }
+    }
+
+    float intersectCylinder(vec3 ro, vec3 rd, float radius) {
+      vec2 a = ro.xz;
+      vec2 d = rd.xz;
+      float A = dot(d, d);
+      if (A < 1e-6) return -1.0;
+      float C = dot(a, a) - radius * radius;
+      if (C >= 0.0) return -1.0;
+      float B = dot(a, d);
+      float disc = B * B - A * C;
+      if (disc < 0.0) return -1.0;
+      return (-B + sqrt(disc)) / A;
+    }
+
+    vec4 evalMountains(vec3 ro, vec3 rd, vec3 sunDir, float time) {
+      if (rd.y < -0.02 || rd.y > 0.30) return vec4(0.0);
+
+      vec3 hazeBase = evalAtmosphere(normalize(vec3(rd.x, max(rd.y, 0.012), rd.z)), sunDir);
+      float mu = max(dot(rd, sunDir), 0.0);
+
+      for (int k = 2; k >= 0; k--) {
+        float rad = (k == 2) ? 148.0 : (k == 1 ? 260.0 : 460.0);
+        float t = intersectCylinder(ro, rd, rad);
+        if (t <= 0.5) continue;
+
+        vec3 hit = ro + rd * t;
+        if (hit.y < -0.5) continue;
+        float az = atan(hit.x, hit.z);
+        if (abs(az) > 1.25) continue;
+
+        float h = layerHeight(k, az);
+        if (hit.y <= h) {
+          float eps = 0.0022;
+          float slope = (layerHeight(k, az + eps) - layerHeight(k, az - eps)) / (2.0 * eps * rad);
+          float tex = fbm4(vec2(az * 68.0 + float(k) * 7.3, hit.y * 0.24));
+          float strata = 0.5 + 0.5 * sin(hit.y * 0.85 + tex * 3.8);
+
+          vec3 radialOut = normalize(vec3(hit.x, 0.0, hit.z));
+          vec3 tangent = vec3(radialOut.z, 0.0, -radialOut.x);
+          vec3 nrm = normalize(-radialOut + tangent * (-slope * 1.65) + vec3(0.0, 0.28 + (tex - 0.5) * 0.22, 0.0));
+
+          float sunFace = max(dot(nrm, sunDir), 0.0);
+          float rimDist = max(h - hit.y, 0.0);
+          float centralLight = spow(mu, 4.5) * smoothstep(0.65, 0.06, abs(az));
+          float ridgeRim = exp(-rimDist * (k == 0 ? 0.55 : 0.85)) * centralLight;
+
+          vec3 rockCol = vec3(0.0022, 0.0038, 0.0075) * (0.72 + 0.52 * strata * tex);
+          rockCol += vec3(0.0045, 0.0085, 0.0165) * clamp(nrm.y, 0.0, 1.0);
+          rockCol += vec3(0.24, 0.11, 0.035) * sunFace * centralLight * (k == 2 ? 0.08 : 0.18);
+          rockCol += vec3(0.55, 0.28, 0.09) * ridgeRim * (k == 0 ? 0.35 : (k == 1 ? 0.20 : 0.10));
+
+          float hazeAmt = clamp((1.0 - exp(-t * 0.0020)) + (k == 0 ? 0.12 : 0.0), 0.0, 0.72);
+          vec3 aerialCol = mix(hazeBase, vec3(0.24, 0.12, 0.048), spow(mu, 5.5) * 0.42);
+          vec3 col = mix(rockCol, aerialCol, hazeAmt);
+
+          float mistNoise = fbm4(vec2(az * 16.0 - time * 0.016 * float(3 - k), float(k) * 5.7 + hit.y * 0.09));
+          float mistBand = exp(-max(hit.y, 0.0) * (k == 2 ? 0.36 : (k == 1 ? 0.24 : 0.15))) * (0.5 + 0.5 * mistNoise);
+          vec3 mistCol = mix(hazeBase * 1.12, vec3(0.46, 0.23, 0.085), spow(mu, 4.5) * 0.52);
+          col = mix(col, mistCol, clamp(mistBand * (k == 0 ? 0.70 : (k == 1 ? 0.50 : 0.34)), 0.0, 0.80));
+
+          float aa = smoothstep(0.0, (k == 2 ? 0.22 : (k == 1 ? 0.42 : 0.70)), h - hit.y);
+          return vec4(col, aa);
+        }
+      }
+      return vec4(0.0);
+    }
+
+    // =========================================================================
+    // 3D CRAGGY VOLCANIC BASALT SEA-STACKS (FBM SCULPTED, TRUE PARALLAX)
+    // =========================================================================
+    float sdStack(vec3 p, vec3 center, float baseR, float height, float slopeX, float seed) {
+      vec3 q = p - center;
+      q.x += q.y * (0.07 * sin(seed * 7.1));
+      float yn = clamp(q.y / height, 0.0, 1.3);
+
+      float taper = baseR * (1.0 - 0.74 * spow(yn, 0.92)) + exp(-max(q.y, 0.0) * 0.42) * baseR * 0.42;
+      vec2 qh = vec2(q.x * (0.85 + 0.22 * sin(seed * 2.3)), q.z * (1.18 - 0.20 * cos(seed * 3.1)));
+      float rxz = length(qh);
+
+      float crag = fbm3(vec2(q.x * 0.34 + q.z * 0.28 + seed * 5.7, q.y * 0.24 + seed * 2.1)) - 0.48;
+      float ang = (rxz > 1e-4) ? atan(qh.y, qh.x) : 0.0;
+      float facet = (vnoise(vec2(ang * 3.1 + seed * 4.1, q.y * 0.09 + seed * 1.9)) - 0.48) * 0.52;
+
+      float r = rxz - taper * (1.0 + crag * 0.68 + facet * 0.42);
+      float capNoise = (fbm3(vec2(q.x * 0.42 + seed * 9.1, q.z * 0.38)) - 0.5) * 2.1;
+      float cap = q.y - (height + slopeX * q.x + capNoise);
+      float k = 0.18;
+      float h = clamp(0.5 + 0.5 * (cap - r) / k, 0.0, 1.0);
+      return mix(r, cap, h) + k * h * (1.0 - h);
+    }
+
+    float mapSingleStack(vec3 p, int idx) {
+      if (idx == 0) return sdStack(p, vec3(-21.5, 0.0,  64.0), 4.0, 11.4, -0.52, 1.3);
+      if (idx == 1) return sdStack(p, vec3(-16.0, 0.0,  70.0), 2.9,  4.2,  0.42, 2.7);
+      if (idx == 2) return sdStack(p, vec3( 31.0, 0.0,  90.0), 8.2, 10.6,  0.34, 4.1);
+      if (idx == 3) return sdStack(p, vec3(-45.5, 0.0, 124.0), 7.8, 19.5, -0.36, 5.9);
+      return sdStack(p, vec3(19.0, 0.0, 50.0), 3.3, 2.2, 0.28, 7.4);
+    }
+
+    vec4 evalSeaStacks(vec3 ro, vec3 rd, vec3 sunDir, float time, bool cheap) {
+      float bestT = 1e9;
+      vec4 bestCol = vec4(0.0);
+
+      for (int i = 0; i < 5; i++) {
+        vec3 c = (i == 0) ? vec3(-21.5, 0.0,  64.0)
+               : (i == 1) ? vec3(-16.0, 0.0,  70.0)
+               : (i == 2) ? vec3( 31.0, 0.0,  90.0)
+               : (i == 3) ? vec3(-45.5, 0.0, 124.0)
+                          : vec3( 19.0, 0.0,  50.0);
+        float br = (i == 0) ? 7.6 : (i == 1 ? 5.6 : (i == 2 ? 14.2 : (i == 3 ? 14.5 : 6.0)));
+        float bh = (i == 0) ? 14.5 : (i == 1 ? 7.2 : (i == 2 ? 17.8 : (i == 3 ? 25.5 : 4.5)));
+
+        vec2 oc = ro.xz - c.xz;
+        float a = dot(rd.xz, rd.xz);
+        if (a < 1e-6) continue;
+        float b = dot(oc, rd.xz);
+        float cc = dot(oc, oc) - br * br;
+        float disc = b * b - a * cc;
+        if (disc < 0.0) continue;
+        float sq = sqrt(disc);
+        float t0 = max((-b - sq) / a, 0.0);
+        float t1 = (-b + sq) / a;
+        if (t1 < 0.0 || t0 >= bestT) continue;
+
+        float y0 = ro.y + rd.y * t0;
+        float y1 = ro.y + rd.y * t1;
+        if ((y0 > bh && y1 > bh) || (y0 < -0.5 && y1 < -0.5)) continue;
+
+        float t = t0;
+        bool hit = false;
+        int steps = cheap ? 16 : 32;
+        for (int s = 0; s < 32; s++) {
+          if (s >= steps || t > t1) break;
+          vec3 p = ro + rd * t;
+          if (p.y < -0.3) break;
+          float d = mapSingleStack(p, i);
+          if (d < 0.06) { hit = true; break; }
+          t += max(d * 0.72, 0.18);
+        }
+
+        if (hit && t < bestT) {
+          bestT = t;
+          vec3 hp = ro + rd * t;
+          vec2 e = vec2(0.12, 0.0);
+          float d0 = mapSingleStack(hp, i);
+          vec3 nrm = normalize(vec3(
+            mapSingleStack(hp + e.xyy, i) - d0,
+            mapSingleStack(hp + e.yxy, i) - d0,
+            mapSingleStack(hp + e.yyx, i) - d0
+          ));
+
+          float mu = max(dot(rd, sunDir), 0.0);
+          float diff = max(dot(nrm, sunDir), 0.0);
+          float fres = spow(1.0 - max(dot(nrm, -rd), 0.0), 4.2);
+          float wet = smoothstep(2.0, 0.0, hp.y);
+          float rockTex = fbm4(vec2(hp.x * 0.65 + hp.z * 0.45, hp.y * 0.75));
+
+          vec3 col = vec3(0.0018, 0.0034, 0.0068) * (0.65 + 0.65 * rockTex);
+          col += vec3(0.0055, 0.011, 0.024) * clamp(nrm.y * 0.5 + 0.5, 0.0, 1.0);
+          col += vec3(0.42, 0.20, 0.055) * smoothstep(0.15, 0.92, fres) * 0.34 * spow(mu, 2.4) * (0.3 + 0.7 * diff);
+          vec3 specR = reflect(rd, nrm);
+          float spec = spow(max(dot(specR, sunDir), 0.0), 28.0);
+          col += vec3(0.85, 0.48, 0.14) * spec * wet * 0.42;
+
+          vec3 hazeCol = evalAtmosphere(normalize(vec3(rd.x, max(rd.y, 0.01), rd.z)), sunDir);
+          float haze = clamp(1.0 - exp(-t * 0.0022), 0.0, 0.65);
+          col = mix(col, hazeCol, haze);
+
+          float mist = exp(-max(hp.y, 0.0) * 0.52) * (0.4 + 0.4 * vnoise(vec2(hp.x * 0.22 - time * 0.10, hp.z * 0.15)));
+          col = mix(col, mix(hazeCol * 1.05, vec3(0.45, 0.22, 0.07), spow(mu, 5.0) * 0.42), clamp(mist * 0.46, 0.0, 0.68));
+          bestCol = vec4(col, 1.0);
+        }
+      }
+      return bestCol;
+    }
+
+    vec3 traceBackdrop(vec3 ro, vec3 rd, vec3 sunDir, float time, bool cheap) {
+      vec3 sky = evalAtmosphere(rd, sunDir);
+      vec4 clouds = evalClouds(rd, sunDir, time, cheap);
+      vec3 stars = evalStars(rd, sunDir, time, clouds.a);
+
+      float moonMask = 0.0;
+      vec3 eclipse = evalEclipseCorona(rd, sunDir, time, cheap, moonMask);
+
+      // Eclipsing moon occludes the blazing solar Mie dome behind it
+      vec3 bgSky = mix(sky, sky * 0.025 + vec3(0.0007, 0.0018, 0.0052), moonMask);
+      vec3 col = bgSky + stars + eclipse;
+
+      float cloudCover = clouds.a * mix(1.0, 0.03, moonMask);
+      col = mix(col, clouds.rgb, cloudCover);
+
+      // Subtle crepuscular golden shafts beneath the corona
+      if (!cheap && rd.y > -0.01) {
+        float mu = max(dot(rd, sunDir), 0.0);
+        if (mu > 0.50) {
+          vec3 sRight, sUp;
+          sunBasis(sunDir, sRight, sUp);
+          vec2 lp = vec2(dot(rd, sRight), dot(rd, sUp)) / max(mu, 0.50);
+          float rad = length(lp);
+          float ang = (rad > 1e-5) ? atan(lp.y, lp.x) : 0.0;
+          float shafts = spow(0.5 + 0.5 * sin(ang * 11.0 + time * 0.04), 3.2) * 0.55
+                       + spow(0.5 + 0.5 * cos(ang * 19.0 - 1.3 - time * 0.03), 4.0) * 0.45;
+          float nShaft = vnoise(vec2(ang * 8.0, rad * 1.4 - time * 0.05));
+          float rayEnv = smoothstep(MOON_R * 1.02, MOON_R * 1.45, rad)
+                       * smoothstep(1.05, 0.14, rad)
+                       * smoothstep(0.28, 0.01, rd.y);
+          col += vec3(0.52, 0.27, 0.08) * shafts * nShaft * rayEnv * 0.12;
+        }
+      }
+
+      vec4 mtns = evalMountains(ro, rd, sunDir, time);
+      if (mtns.a > 0.001) {
+        col = mix(col, mtns.rgb, mtns.a);
+      }
+
+      vec4 stacks = evalSeaStacks(ro, rd, sunDir, time, cheap);
+      if (stacks.a > 0.001) {
+        col = mix(col, stacks.rgb, stacks.a);
+      }
+
+      return col;
+    }
+
+    // =========================================================================
+    // RIPPLING ALIEN OCEAN (TROCHOIDAL SWELLS + FILTERED CAPILLARY NORMALS)
+    // =========================================================================
+    float swellHeight(vec2 p, float t, float ampScale) {
+      float h = 0.0;
+      {
+        float ph = dot(p, vec2(0.11, 0.34)) - t * 0.72;
+        float s = sin(ph);
+        h += (1.0 - abs(s)) * 0.34 + s * 0.08;
+      }
+      {
+        float ph = dot(p, vec2(-0.24, 0.41)) - t * 0.96 + 1.3;
+        float s = sin(ph);
+        h += (1.0 - abs(s)) * 0.24 + s * 0.06;
+      }
+      {
+        float ph = dot(p, vec2(0.46, 0.29)) - t * 1.18 + 2.7;
+        h += sin(ph + 0.45 * cos(ph)) * 0.135;
+      }
+      {
+        float ph = dot(p, vec2(-0.58, 0.52)) - t * 1.48 + 4.1;
+        h += sin(ph) * 0.085;
+      }
+      {
+        float ph = dot(p, vec2(0.83, -0.44)) - t * 1.92 + 0.6;
+        h += sin(ph) * 0.048;
+      }
+      {
+        float ph = dot(p, vec2(-0.92, 0.88)) - t * 2.35 + 5.2;
+        h += sin(ph) * 0.032;
+      }
+      return (h - 0.29) * ampScale;
+    }
+
+    float detailHeight(vec2 p, float t, float dist) {
+      float amp = 1.0 / (1.0 + dist * dist * 0.00018);
+      float h = swellHeight(p, t, mix(0.68, 0.95, amp));
+      float f1 = 1.0 / (1.0 + dist * dist * 0.0008);
+      float f2 = 1.0 / (1.0 + dist * dist * 0.0055);
+      if (f1 > 0.015) {
+        h += (vnoise(p * 0.56 + vec2(t * 0.28, -t * 0.42)) - 0.5) * 0.125 * f1;
+        h += (vnoise(rot2(p) * 1.18 + vec2(-t * 0.46, t * 0.34)) - 0.5) * 0.068 * f1;
+      }
+      if (f2 > 0.015) {
+        h += (vnoise(p * 2.55 + vec2(t * 0.62, -t * 0.48)) - 0.5) * 0.032 * f2;
+        h += (vnoise(rot2(p) * 4.8 + vec2(-t * 0.78, -t * 0.36)) - 0.5) * 0.012 * f2;
+      }
+      return h;
+    }
+
+    vec3 evalOceanNormal(vec2 p, float t, float dist, float windSlick) {
+      float eps = 0.09 + dist * 0.0028;
+      float h0 = detailHeight(p, t, dist);
+      float hx = detailHeight(p + vec2(eps, 0.0), t, dist);
+      float hz = detailHeight(p + vec2(0.0, eps), t, dist);
+      float slopeScale = mix(0.62, 1.02, windSlick) * (1.0 / (1.0 + dist * 0.0048));
+      return normalize(vec3(-(hx - h0) * slopeScale / eps, 1.0, -(hz - h0) * slopeScale / eps));
+    }
+
+    // =========================================================================
+    // MAIN CAMERA & SCENE SHADING
+    // =========================================================================
+    void main() {
+      float t = uTime;
+      float p = clamp(t / 10.0, 0.0, 1.0);
+      float ease = mix(p, p * p * (3.0 - 2.0 * p), 0.34);
+
+      vec3 sunDir = getSunDir();
+
+      // Low skimming glide out over the alien ocean toward the colossal eclipse
+      vec3 ro = vec3(
+        mix(-2.5, 0.65, ease),
+        mix(2.02, 2.78, ease) + 0.11 * sin(t * 0.58),
+        mix(0.0, 34.0, ease)
+      );
+
+      float yaw   = mix(0.028, 0.008, ease);
+      float pitch = mix(0.086, 0.102, ease);
+      float roll  = mix(-0.007, 0.002, ease);
+
+      vec3 fwd = normalize(vec3(
+        sin(yaw) * cos(pitch),
+        sin(pitch),
+        cos(yaw) * cos(pitch)
+      ));
+      vec3 worldUp = vec3(sin(roll), cos(roll), 0.0);
+      vec3 right = normalize(cross(fwd, worldUp));
+      vec3 up = cross(right, fwd);
+
+      // Gentle optical dolly-in tightening 45 deg -> 40.5 deg
+      float fovY = radians(mix(45.0, 40.5, ease));
+      float halfH = tan(fovY * 0.5);
+      float aspect = uRes.x / uRes.y;
+
+      vec2 ndc = vUv * 2.0 - 1.0;
+      vec3 rd = normalize(fwd + right * (ndc.x * halfH * aspect) + up * (ndc.y * halfH));
+
+      vec3 col = vec3(0.0);
+
+      if (rd.y >= 0.0) {
+        col = traceBackdrop(ro, rd, sunDir, t, false);
+      } else {
+        float tSea = clamp(-ro.y / min(rd.y, -1e-4), 0.0, 2000.0);
+        float h = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec2 xz = ro.xz + rd.xz * tSea;
+          float amp = 0.68 * exp(-tSea * 0.011);
+          h = swellHeight(xz, t, amp);
+          tSea = max(-(ro.y - h) / min(rd.y, -1e-4), 0.5);
+        }
+
+        vec3 wp = ro + rd * tSea;
+        float dist = tSea;
+
+        float windSlick = smoothstep(0.32, 0.74, fbm4(wp.xz * vec2(0.028, 0.016) + vec2(t * 0.025, -t * 0.018)));
+        vec3 N = evalOceanNormal(wp.xz, t, dist, windSlick);
+        vec3 V = -rd;
+
+        float NdotV = max(dot(N, V), 0.001);
+        float F0 = 0.028;
+        float fresnel = F0 + (1.0 - F0) * spow(1.0 - NdotV, 5.0);
+        fresnel = clamp(mix(fresnel, 1.0, smoothstep(100.0, 560.0, dist) * 0.14), 0.0, 0.96);
+
+        vec3 R = reflect(-V, N);
+        R.y = max(R.y, 0.003);
+        R = normalize(R);
+        vec3 reflCol = traceBackdrop(wp + vec3(0.0, 0.15, 0.0), R, sunDir, t, true);
+
+        // Restrained silky golden GGX specular flanking the reflected black disc
+        vec3 H = normalize(V + sunDir);
+        float NdotH = max(dot(N, H), 0.0);
+        float rough = mix(0.085, 0.17, windSlick);
+        float a2 = rough * rough;
+        float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+        float ggx = min(a2 / max(PI * denom * denom, 1e-4), 12.0);
+        float reflAng = acos(clamp(dot(R, sunDir), -1.0, 1.0));
+        float ringMask = smoothstep(MOON_R * 0.85, MOON_R * 1.18, reflAng)
+                       * smoothstep(MOON_R * 2.6, MOON_R * 1.25, reflAng);
+        vec3 glintCol = vec3(1.0, 0.68, 0.22) * ggx * ringMask * 0.14 * (0.4 + 0.6 * fresnel);
+
+        // Deep obsidian-teal alien ocean with subtle backlit crest translucency
+        vec3 deepWater = vec3(0.0008, 0.0042, 0.0095);
+        vec3 sunFlat = normalize(vec3(sunDir.x, 0.0, sunDir.z));
+        float backScatter = spow(max(dot(-V, sunFlat), 0.0), 2.4);
+        float crestMask = smoothstep(-0.08, 0.24, h);
+        vec3 sssCol = vec3(0.012, 0.062, 0.088) * backScatter * crestMask * (0.5 + 0.5 * smoothstep(140.0, 12.0, dist));
+        vec3 bodyCol = deepWater + sssCol + vec3(0.0028, 0.0076, 0.0165) * (1.0 - crestMask);
+
+        col = mix(bodyCol, reflCol, fresnel * 0.92) + glintCol;
+
+        vec3 horDir = normalize(vec3(rd.x, 0.004, rd.z));
+        vec3 hazeCol = evalAtmosphere(horDir, sunDir);
+        float hazeAmt = 1.0 - exp(-dist * 0.0020);
+        float muFlat = max(dot(horDir, sunDir), 0.0);
+        hazeCol = mix(hazeCol, vec3(0.32, 0.15, 0.05), spow(muFlat, 7.0) * 0.26);
+        col = mix(col, hazeCol, clamp(hazeAmt, 0.0, 0.82));
+
+        float wisp = fbm4(wp.xz * vec2(0.032, 0.018) + vec2(-t * 0.07, t * 0.03));
+        float wispMask = smoothstep(30.0, 110.0, dist) * smoothstep(340.0, 140.0, dist) * smoothstep(0.46, 0.86, wisp);
+        col += vec3(0.24, 0.12, 0.04) * spow(muFlat, 5.0) * wispMask * 0.18;
+      }
+
+      gl_FragColor = vec4(encodeHDR(col), 1.0);
+    }
+  `;
+
+  // =========================================================================
+  // PASS 2: SOFT HDR BLOOM THRESHOLD & DOWNSAMPLE
+  // =========================================================================
+  const THRESHOLD_FRAG = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2 uTexel;
+    ${HDR_CODEC}
+
+    void main() {
+      vec3 c = (
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2(-0.5, -0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2( 0.5, -0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2(-0.5,  0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2( 0.5,  0.5)).rgb)
+      ) * 0.25;
+
+      c = min(c, vec3(8.0));
+      float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float thresh = 1.05;
+      float knee = 0.55;
+      float soft = clamp(lum - thresh + knee, 0.0, 2.0 * knee);
+      soft = (soft * soft) / max(4.0 * knee, 1e-4);
+      float contrib = max(soft, lum - thresh) / max(lum, 1e-4);
+      gl_FragColor = vec4(encodeHDR(c * contrib), 1.0);
+    }
+  `;
+
+  // =========================================================================
+  // PASS 3-6: SEPARABLE GAUSSIAN BLUR (BLOOM PYRAMID + ANAMORPHIC STREAK)
+  // =========================================================================
+  const BLUR_FRAG = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2 uDir;
+    ${HDR_CODEC}
+
+    void main() {
+      vec3 sum = decodeHDR(texture2D(uTex, vUv).rgb) * 0.227027;
+      sum += decodeHDR(texture2D(uTex, vUv + uDir * 1.384615).rgb) * 0.316216;
+      sum += decodeHDR(texture2D(uTex, vUv - uDir * 1.384615).rgb) * 0.316216;
+      sum += decodeHDR(texture2D(uTex, vUv + uDir * 3.230769).rgb) * 0.070270;
+      sum += decodeHDR(texture2D(uTex, vUv - uDir * 3.230769).rgb) * 0.070270;
+      gl_FragColor = vec4(encodeHDR(sum), 1.0);
+    }
+  `;
+
+  const DOWN_FRAG = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2 uTexel;
+    ${HDR_CODEC}
+
+    void main() {
+      vec3 c = (
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2(-0.5, -0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2( 0.5, -0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2(-0.5,  0.5)).rgb) +
+        decodeHDR(texture2D(uTex, vUv + uTexel * vec2( 0.5,  0.5)).rgb)
+      ) * 0.25;
+      gl_FragColor = vec4(encodeHDR(c), 1.0);
+    }
+  `;
+
+  // =========================================================================
+  // PASS 7: FINAL COMPOSITE, ACES FILMIC TONEMAP, GRADE, VIGNETTE & GRAIN
+  // =========================================================================
+  const COMP_FRAG = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uScene;
+    uniform sampler2D uBloom1;
+    uniform sampler2D uBloom2;
+    uniform sampler2D uBloom3;
+    uniform sampler2D uStreak;
+    uniform float uTime;
+    uniform vec2 uRes;
+    ${HDR_CODEC}
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    vec3 RRTAndODTFit(vec3 v) {
+      vec3 a = v * (v + 0.0245786) - 0.000090537;
+      vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+      return a / b;
+    }
+
+    vec3 acesFitted(vec3 color) {
+      mat3 mIn = mat3(
+        0.59719, 0.07600, 0.02840,
+        0.35458, 0.90834, 0.13383,
+        0.04823, 0.01566, 0.83777
+      );
+      mat3 mOut = mat3(
+         1.60475, -0.10208, -0.00327,
+        -0.53108,  1.10813, -0.07276,
+        -0.07367, -0.00605,  1.07602
+      );
+      color = mIn * color;
+      color = RRTAndODTFit(color);
+      color = mOut * color;
+      return clamp(color, 0.0, 1.0);
+    }
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float r2 = dot(centered, centered);
+
+      // Subtle optical edge chromatic dispersion (zero shift at frame center)
+      vec2 caOff = centered * r2 * 0.0020;
+      vec3 scene;
+      scene.r = decodeHDR(texture2D(uScene, vUv + caOff).rgb).r;
+      scene.g = decodeHDR(texture2D(uScene, vUv).rgb).g;
+      scene.b = decodeHDR(texture2D(uScene, vUv - caOff).rgb).b;
+
+      vec3 b1 = decodeHDR(texture2D(uBloom1, vUv).rgb);
+      vec3 b2 = decodeHDR(texture2D(uBloom2, vUv).rgb);
+      vec3 b3 = decodeHDR(texture2D(uBloom3, vUv).rgb);
+      vec3 streak = decodeHDR(texture2D(uStreak, vUv).rgb);
+
+      vec3 bloom = b1 * 0.44 + b2 * 0.22 * vec3(1.06, 0.94, 0.78) + b3 * 0.07 * vec3(1.10, 0.86, 0.62);
+      vec3 anamorphic = streak * vec3(1.14, 0.80, 0.42) * 0.055;
+
+      vec3 hdr = scene + bloom * 0.36 + anamorphic;
+
+      float p = clamp(uTime / 10.0, 0.0, 1.0);
+      float exposure = 1.04 + 0.06 * sin(p * 3.14159265);
+      hdr *= exposure;
+
+      vec3 col = acesFitted(hdr);
+
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float shMask = smoothstep(0.30, 0.0, lum);
+      float hiMask = smoothstep(0.42, 0.96, lum);
+      col += vec3(-0.007, -0.001, 0.014) * shMask * 0.80;
+      col += vec3(0.016, 0.004, -0.012) * hiMask * 0.60;
+
+      vec2 vigUv = (vUv - vec2(0.5, 0.52)) * vec2(1.08, 1.02);
+      float vig = 1.0 - smoothstep(0.38, 0.98, length(vigUv)) * 0.46;
+      col *= vig;
+
+      col = pow(max(col, vec3(1e-6)), vec3(1.0 / 2.2));
+
+      float grainSeed = fract(uTime * 17.31);
+      float n = hash12(gl_FragCoord.xy + vec2(grainSeed * 173.1, grainSeed * 291.7)) - 0.5;
+      float grainAmp = mix(0.015, 0.005, smoothstep(0.08, 0.75, lum));
+      col = clamp(col + n * grainAmp, 0.0, 1.0);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  // =========================================================================
+  // WEBGL PROGRAM & FBO UTILITIES
+  // =========================================================================
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s) || 'Shader compile failed');
+    }
+    return s;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p) || 'Program link failed');
+    }
+    return p;
+  }
+
+  function createTarget(w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, texFilter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, texFilter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, texInternal, w, h, 0, gl.RGBA, texType, null);
+
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, tex, w, h };
+  }
+
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+  const pScene  = createProgram(VERT_SRC, SCENE_FRAG);
+  const pThresh = createProgram(VERT_SRC, THRESHOLD_FRAG);
+  const pBlur   = createProgram(VERT_SRC, BLUR_FRAG);
+  const pDown   = createProgram(VERT_SRC, DOWN_FRAG);
+  const pComp   = createProgram(VERT_SRC, COMP_FRAG);
+
+  function cacheLocs(prog, names) {
+    const u = {};
+    for (const n of names) u[n] = gl.getUniformLocation(prog, n);
+    return { prog, aPos: gl.getAttribLocation(prog, 'aPos'), u };
+  }
+
+  const LScene  = cacheLocs(pScene,  ['uTime', 'uRes', 'uHdrMode']);
+  const LThresh = cacheLocs(pThresh, ['uTex', 'uTexel', 'uHdrMode']);
+  const LBlur   = cacheLocs(pBlur,   ['uTex', 'uDir', 'uHdrMode']);
+  const LDown   = cacheLocs(pDown,   ['uTex', 'uTexel', 'uHdrMode']);
+  const LComp   = cacheLocs(pComp,   ['uScene', 'uBloom1', 'uBloom2', 'uBloom3', 'uStreak', 'uTime', 'uRes', 'uHdrMode']);
+
+  const rtScene = createTarget(WIDTH, HEIGHT);
+  const rtB1A   = createTarget(960, 540);
+  const rtB1B   = createTarget(960, 540);
+  const rtB2A   = createTarget(480, 270);
+  const rtB2B   = createTarget(480, 270);
+  const rtB3A   = createTarget(240, 135);
+  const rtB3B   = createTarget(240, 135);
+  const rtStrA  = createTarget(480, 135);
+  const rtStrB  = createTarget(480, 135);
+
+  function bindQuad(loc) {
+    gl.useProgram(loc.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(loc.aPos);
+    gl.vertexAttribPointer(loc.aPos, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  function blurPass(src, tmp, dst, rx, ry) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fbo);
+    gl.viewport(0, 0, tmp.w, tmp.h);
+    bindQuad(LBlur);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform1i(LBlur.u.uTex, 0);
+    gl.uniform2f(LBlur.u.uDir, rx / src.w, 0.0);
+    gl.uniform1f(LBlur.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+    gl.viewport(0, 0, dst.w, dst.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tmp.tex);
+    gl.uniform1i(LBlur.u.uTex, 0);
+    gl.uniform2f(LBlur.u.uDir, 0.0, ry / tmp.h);
+    gl.uniform1f(LBlur.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function renderFrame(t) {
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+
+    // 1. Scene HDR render (1920x1080)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtScene.fbo);
+    gl.viewport(0, 0, WIDTH, HEIGHT);
+    bindQuad(LScene);
+    gl.uniform1f(LScene.u.uTime, t);
+    gl.uniform2f(LScene.u.uRes, WIDTH, HEIGHT);
+    gl.uniform1f(LScene.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Threshold downsample (1920x1080 -> 960x540)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtB1A.fbo);
+    gl.viewport(0, 0, rtB1A.w, rtB1A.h);
+    bindQuad(LThresh);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtScene.tex);
+    gl.uniform1i(LThresh.u.uTex, 0);
+    gl.uniform2f(LThresh.u.uTexel, 1.0 / WIDTH, 1.0 / HEIGHT);
+    gl.uniform1f(LThresh.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 3. Tight bloom (960x540)
+    blurPass(rtB1A, rtB1B, rtB1A, 1.0, 1.0);
+
+    // 4. Medium bloom (480x270)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtB2A.fbo);
+    gl.viewport(0, 0, rtB2A.w, rtB2A.h);
+    bindQuad(LDown);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtB1A.tex);
+    gl.uniform1i(LDown.u.uTex, 0);
+    gl.uniform2f(LDown.u.uTexel, 1.0 / rtB1A.w, 1.0 / rtB1A.h);
+    gl.uniform1f(LDown.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    blurPass(rtB2A, rtB2B, rtB2A, 1.4, 1.4);
+
+    // 5. Wide atmospheric halo (240x135)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtB3A.fbo);
+    gl.viewport(0, 0, rtB3A.w, rtB3A.h);
+    bindQuad(LDown);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtB2A.tex);
+    gl.uniform1i(LDown.u.uTex, 0);
+    gl.uniform2f(LDown.u.uTexel, 1.0 / rtB2A.w, 1.0 / rtB2A.h);
+    gl.uniform1f(LDown.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    blurPass(rtB3A, rtB3B, rtB3A, 1.8, 1.8);
+
+    // 6. Subtle horizontal anamorphic streak (480x135)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtStrA.fbo);
+    gl.viewport(0, 0, rtStrA.w, rtStrA.h);
+    bindQuad(LBlur);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtB2A.tex);
+    gl.uniform1i(LBlur.u.uTex, 0);
+    gl.uniform2f(LBlur.u.uDir, 4.0 / rtB2A.w, 0.0);
+    gl.uniform1f(LBlur.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtStrB.fbo);
+    gl.viewport(0, 0, rtStrB.w, rtStrB.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtStrA.tex);
+    gl.uniform1i(LBlur.u.uTex, 0);
+    gl.uniform2f(LBlur.u.uDir, 8.5 / rtStrA.w, 0.0);
+    gl.uniform1f(LBlur.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rtStrA.fbo);
+    gl.viewport(0, 0, rtStrA.w, rtStrA.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtStrB.tex);
+    gl.uniform1i(LBlur.u.uTex, 0);
+    gl.uniform2f(LBlur.u.uDir, 12.0 / rtStrB.w, 0.0);
+    gl.uniform1f(LBlur.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 7. Final composite to 1920x1080 screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, WIDTH, HEIGHT);
+    bindQuad(LComp);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, rtScene.tex);
+    gl.uniform1i(LComp.u.uScene, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, rtB1A.tex);
+    gl.uniform1i(LComp.u.uBloom1, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, rtB2A.tex);
+    gl.uniform1i(LComp.u.uBloom2, 2);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, rtB3A.tex);
+    gl.uniform1i(LComp.u.uBloom3, 3);
+
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, rtStrA.tex);
+    gl.uniform1i(LComp.u.uStreak, 4);
+
+    gl.uniform1f(LComp.u.uTime, t);
+    gl.uniform2f(LComp.u.uRes, WIDTH, HEIGHT);
+    gl.uniform1f(LComp.u.uHdrMode, hdrMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  let manualMode = false;
+  let rafId = null;
+  let startMs = null;
+
+  function tick(now) {
+    if (manualMode) return;
+    if (startMs === null) startMs = now;
+    const t = ((now - startMs) * 0.001) % DURATION;
+    renderFrame(t);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  window.seek = function(seconds) {
+    manualMode = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const s = Number(seconds);
+    const clamped = Number.isFinite(s) ? Math.max(0.0, Math.min(DURATION, s)) : 0.0;
+    renderFrame(clamped);
+    gl.finish();
+    return clamped;
+  };
+
+  // Immediate first-frame draw before automatic playback loop starts
+  renderFrame(0.0);
+  gl.finish();
+  rafId = requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

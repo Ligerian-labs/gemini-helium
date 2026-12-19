@@ -1,0 +1,32 @@
+{
+  "key": "02_SVG__gemini-helium-xhigh",
+  "seconds": 10,
+  "errors": [
+    "Error: <path> attribute d: Unexpected end of attribute. Expected number, \"…820,855 1940,862\"."
+  ],
+  "external": [],
+  "info": {
+    "w": 1920,
+    "h": 1080,
+    "seek": false,
+    "svg": true,
+    "smil": 939,
+    "groups": 180,
+    "canvases": []
+  },
+  "autoMotion": true,
+  "frozen": true,
+  "repeatable": true,
+  "loopBoundary": false,
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "r_frame_rate": "30/1",
+    "duration": "10.000000",
+    "nb_frames": "300",
+    "side_data_list": [
+      {}
+    ]
+  },
+  "ok": true
+}

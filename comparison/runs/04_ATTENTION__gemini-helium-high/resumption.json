@@ -1,0 +1,10 @@
+{
+  "model": "gemini-helium-high",
+  "study": "04_ATTENTION",
+  "start": "2026-12-19T15:47:51.567132+00:00",
+  "prompt_sha256": "9fb29324c8b48f42833a52a258597ff71f40caa442f73fdc9ada2a024ea4aae8",
+  "deliverable": "index.html",
+  "resume_time": "2026-12-19T15:56:02.662902+00:00",
+  "before_last_event_s": 19.51,
+  "continuation": "Continue the interrupted session on the originally supplied task. Retain all original constraints and use only this working directory. Reuse your work so far. If the file is already complete, finish without rewriting. No extra tasks, no external services and no memory access."
+}

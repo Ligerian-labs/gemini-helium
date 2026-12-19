@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>One head of self-attention</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../studio/base.css">
+<main id="stage" data-seconds="15">
+<svg viewBox="0 0 1920 1080" width="1920" height="1080" aria-label="How one head of self-attention connects bank to the river in an example sentence">
+<defs>
+<pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#29314a" stroke-width="1"/></pattern>
+<radialGradient id="wash" cx="30%" cy="49%" r="62%"><stop stop-color="#1b2141"/><stop offset="1" stop-color="#0b0e1a"/></radialGradient>
+<linearGradient id="trace"><stop stop-color="#c5ff87"/><stop offset="1" stop-color="#b39bff"/></linearGradient>
+</defs>
+<rect width="1920" height="1080" fill="url(#wash)"/><rect width="1920" height="1080" fill="url(#grid)" opacity=".34"/>
+<g id="scene"></g></svg></main>
+<script>
+const white='#fbfbff',quiet='#abb6d4',lime='#c3f98c',purple='#bda4ff',ink='#101120',dim='#303855';
+const names=['The','river','flooded','its','bank'];
+const V=[[.18,.34,.82,.16,.68,.44],[.92,.76,.35,.9,.13,.84],[.45,.54,.88,.36,.83,.37],[.74,.3,.2,.6,.79,.11],[.38,.26,.61,.8,.42,.67]];
+const logits=[1,16,3,2,3].map(Math.log);
+const weights=logits.map(x=>Math.exp(x)/logits.reduce((s,n)=>s+Math.exp(n),0));
+const mixture=V[0].map((_,k)=>V.reduce((s,v,i)=>s+v[k]*weights[i],0));
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+const cap=t=>Math.max(0,Math.min(1,t)),ease=t=>1-(1-cap(t))**4,fade=(t,start,d=.38)=>ease((t-start)/d);
+const X=i=>300+330*i;
+const group=(children,op=1,x=0,y=0)=>`<g transform="translate(${x} ${y})" opacity="${op}">${children}</g>`;
+const txt=(x,y,s,size=34,fill=white,anc='middle',mono=false)=>`<text x="${x}" y="${y}" text-anchor="${anc}" font-family="${mono?'Mono':'Archivo'}" font-weight="${mono?400:580}" fill="${fill}" font-size="${size}" letter-spacing="${mono?1:-.035*size}">${s}</text>`;
+const box=(x,y,w,h,fill,stroke,r=15)=>`<rect x="${x}" y="${y}" rx="${r}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+const path=(d,c,w=3,op=1)=>`<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round" opacity="${op}"/>`;
+function vector(x,y,v,color){
+ return group(v.map((k,i)=>`<rect x="${i*25-74}" y="0" rx="4" width="21" height="32" fill="${color}" opacity="${k}"/>`).join(''),1,x,y)
+}
+function river(t){
+ return repeat(7,i=>path('M-122 '+(i*14-42)+repeat(140,j=>'L'+(j*1.76-122)+' '+(i*14-42+10*Math.sin(.11*j-3*t+i*.25))),lime,5,.34+i*.11))
+}
+function iconBank(){
+ return path('M-100 -30L0 -82 100 -30ZM-97 56H97M-109 76H109',white,6)+repeat(5,i=>path('M'+(-80+i*40)+' -12v50',white,12))
+}
+window.draw=t=>{
+ const phase=t<3?0:t<7?1:t<9.5?2:t<12?3:4;
+ const local=t-[0,3,7,9.5,12][phase];
+ const titles=['Which bank?','Compare the query with each key.','Turn scores into weights.','Mix the value vectors.','The river gives “bank” context.'];
+ const sub=['Does “bank” mean a financial institution or the edge of a river?','The query comes from “bank”. Each token supplies a key.','Softmax makes the weights add up to 100%.','Each weight scales its token’s contribution to the output.','In this example, 64% of the weight goes to “river”.'];
+ const label=['CONTEXT','QUERY × KEYS','SOFTMAX','WEIGHTED SUM','OUTPUT'][phase];
+ const op=fade(phase===0?local+.45:local,0,.4);
+ let s=txt(110,90,'SELF-ATTENTION   /   ONE HEAD   /   ILLUSTRATIVE WEIGHTS',26,quiet,'start',true)+txt(1810,90,'0'+(phase+1)+'   /   '+label,26,purple,'end',true);
+ s+=path('M110 125H1810',dim,2)+path('M110 125H'+(110+1700*t/15),purple,4);
+ s+=group(txt(96,257,titles[phase],93,white,'start'),.3+.7*op,0,20*(1-op));
+ s+=group(txt(960,991,sub[phase],40,white),op);
+ const blend=fade(t,2.95,.58);
+ s+=repeat(5,i=>{
+  let p=fade(t,[0,.16,.32,.5,.75][i],.44);
+  const x=X(i),y=361;
+  const c=i===4?purple:i===1&&t>4.18?lime:white;
+  const isKey=c!==white;
+  return group(box(-134,-54,268,109,isKey?c:'#191f34',isKey?c:'#505b76',19)+txt(0,18,names[i],54,isKey?ink:white),p,x,y+35*(1-p));
+ });
+ if(t<3.52){
+ const v=fade(t,.93,.6)*(1-blend);
+ s+=group(group(iconBank()+txt(0,150,'Finance',40),1,600,664)+group(river(t)+txt(0,150,'Riverbank',40,lime),1,1320,664)+txt(960,696,'or',55,quiet),v,0,25*(1-v));
+ }
+ 
+ if(t>=3){
+  const values=fade(t,9.5,.4),end=fade(t,12,.46),soft=fade(t,7,.54);
+  const targetY=693-144*values, height=targetY-430;
+  s+=group(txt(1560,473,'QUERY · KEY 5',23,purple,'middle',true),blend*(1-end));
+  for(let i=0;i<5;i++){
+   const k=fade(t,[3.94,3.8,3.69,3.55,3.41][i],.98);
+   const cx=X(i),startX=1560,dy=492;
+   const controlY=dy+height*.31;
+   const d=i===4?'M1560 490 V'+targetY:
+    'M1560 490 C1560 '+controlY+' '+cx+' '+(controlY-20)+' '+cx+' '+targetY;
+   const main=i===1,c=main?lime:purple;
+   const a=main?1:.58-.24*soft;
+   s+=`<g opacity="${k*a*(1-end)}"><path d="${d}" fill="none" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1-k}" stroke="${main?'url(#trace)':c}" stroke-width="${main?5+5*soft:3}" stroke-linecap="round"/></g>`;
+   if(i!==4)s+=group(path('M'+cx+' 420V462',c,2)+txt(cx,493,'KEY '+(i+1),23,c,'middle',true),blend*.86*(1-end));
+   const reveal=fade(t,4.35+i*.035,.44);
+   const pct=Math.round(weights[i]*100);
+   const score=txt(0,0,logits[i].toFixed(2),56,c)+txt(0,58,'SCALED SCORE',20,quiet,'middle',true);
+   const percentage=txt(0,0,pct+'%',main?65:52,c)+box(-102,26,204,10,dim,dim,5)+box(-102,26,204*weights[i]*soft,10,c,c,5);
+   s+=group(group(score,1-soft)+group(percentage,soft),reveal*(1-end),cx,targetY+78);
+   s+=group(vector(0,0,V[i],main?lime:purple),values*(1-end),cx,711);
+   let k2=fade(t,10.05,.95);
+   s+=`<path d="M${cx} 763 Q${cx} 820 960 843" stroke="${c}" stroke-width="${main?7:2}" stroke-dasharray="1" stroke-dashoffset="${1-k2}" pathLength="1" fill="none" opacity="${values*(1-end)*(main?1:.48)}"/>`;
+  }
+  s+=group(vector(960,857,mixture,lime)+txt(1064,883,'OUTPUT',22,quiet,'start',true),fade(t,10.65)*(1-end));
+  if(t>12){
+   s+=group(path('M630 424 C630 571 1560 571 1560 424','url(#trace)',6)+group(river(t),1,960,694)+txt(960,853,'riverbank',70,lime),end);
+  }
+ }
+ document.getElementById('scene').innerHTML=s;
+};
+</script><script src="../studio/player.js"></script></html>

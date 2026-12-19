@@ -1,0 +1,24 @@
+{
+  "model": "gemini-helium-high",
+  "study": "02_SVG",
+  "start": "2026-12-19T15:55:28.902727+00:00",
+  "prompt_sha256": "0cc7429ba726812b69aede6cbae8badab0e254995bc56125db997683e0c2206a",
+  "deliverable": "dive.svg",
+  "seconds": 422.95,
+  "end": "2026-12-19T16:02:31.857523+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-helium-high"
+  },
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 198622,
+    "output_tokens": 87984,
+    "thinking_tokens": 18715,
+    "cache_read_tokens": 2632146,
+    "total_tokens": 286606
+  },
+  "sha256": "58ec443397e1aa68ab9ff2be1be80e33640c69f4cdeb3458ac52f3364c5870ca",
+  "bytes": 851836
+}

@@ -1,0 +1,3072 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hush — Audio Noise Removal</title>
+<style>
+  :root {
+    --orange: #FF4D00;
+    --orange-deep: #D93E00;
+    --black: #0E0D0B;
+    --charcoal: #1A1815;
+    --paper: #F3EFE7;
+    --paper-bright: #FAF7F2;
+    --paper-dirty: #E6DED0;
+    --paper-mid: #DDD4C6;
+    --ink-muted: #5E574D;
+    --slate-noise: #8D8477;
+    --slate-noise-soft: #B5AC9E;
+    --rule-dark: rgba(14, 13, 11, 0.16);
+    --rule-light: rgba(243, 239, 231, 0.18);
+    --font-sans: "Helvetica Neue", "Neue Haas Grotesk Display Pro", "Inter", "Helvetica", "Arial", sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", "Menlo", "Monaco", ui-monospace, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #080706;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: geometricPrecision;
+  }
+
+  #stage {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: var(--black);
+    transform: translate(-50%, -50%) scale(1);
+    transform-origin: center center;
+    will-change: transform;
+  }
+
+  .abs {
+    position: absolute;
+  }
+
+  .full {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+  }
+
+  /* Subtle tactile paper & film grain overlay */
+  #grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+    background-repeat: repeat;
+    background-size: 256px 256px;
+    opacity: 0.055;
+    mix-blend-mode: overlay;
+  }
+
+  /* Architectural Swiss grid lines */
+  #grid-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .grid-col {
+    position: absolute;
+    top: 92px;
+    bottom: 92px;
+    width: 1px;
+    background: rgba(243, 239, 231, 0.045);
+  }
+
+  /* Persistent Swiss frame chrome */
+  #chrome {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 80;
+    color: var(--paper);
+  }
+
+  .chrome-rule {
+    position: absolute;
+    left: 96px;
+    right: 96px;
+    height: 1px;
+    background: var(--rule-light);
+  }
+
+  .chrome-rule.top { top: 92px; }
+  .chrome-rule.bottom { bottom: 92px; }
+
+  .reg-mark {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    opacity: 0.42;
+  }
+
+  .reg-mark::before,
+  .reg-mark::after {
+    content: "";
+    position: absolute;
+    background: currentColor;
+  }
+
+  .reg-mark::before {
+    left: 8px;
+    top: 0;
+    width: 1px;
+    height: 17px;
+  }
+
+  .reg-mark::after {
+    left: 0;
+    top: 8px;
+    width: 17px;
+    height: 1px;
+  }
+
+  .chrome-bar {
+    position: absolute;
+    left: 96px;
+    right: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chrome-bar.top {
+    top: 50px;
+    height: 28px;
+  }
+
+  .chrome-bar.bottom {
+    bottom: 50px;
+    height: 28px;
+  }
+
+  .chrome-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--orange);
+    margin-right: 10px;
+    vertical-align: middle;
+  }
+
+  .act-pips {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .act-pip {
+    width: 24px;
+    height: 3px;
+    background: currentColor;
+    opacity: 0.22;
+  }
+
+  .act-pip.active {
+    background: var(--orange);
+    opacity: 1;
+  }
+
+  /* =========================================================
+     ACT I — PROBLEM (0.00 - 2.65s)
+     ========================================================= */
+  #act1 {
+    z-index: 10;
+    background: var(--black);
+    overflow: hidden;
+  }
+
+  #act1-dark {
+    z-index: 1;
+    background: var(--black);
+  }
+
+  #act1-hero-type {
+    left: 96px;
+    top: 132px;
+    width: 1728px;
+    color: var(--paper);
+  }
+
+  .mask-line {
+    overflow: hidden;
+    display: block;
+  }
+
+  .mask-inner {
+    display: inline-block;
+    will-change: transform;
+  }
+
+  #act1-great,
+  #act1-take {
+    font-size: 162px;
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.058em;
+  }
+
+  #act1-submeta {
+    position: absolute;
+    right: 96px;
+    top: 146px;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.14em;
+    color: rgba(243, 239, 231, 0.58);
+    line-height: 1.7;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #act1-wave-canvas {
+    position: absolute;
+    left: 96px;
+    top: 470px;
+    width: 1728px;
+    height: 268px;
+  }
+
+  /* Brutalist Swiss noise stamp blocks */
+  .noise-stamp {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px 28px 22px;
+    will-change: transform, opacity;
+  }
+
+  .noise-stamp-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .noise-stamp-word {
+    font-size: 132px;
+    font-weight: 900;
+    line-height: 0.84;
+    letter-spacing: -0.06em;
+  }
+
+  #stamp-hum {
+    left: 112px;
+    top: 342px;
+    width: 500px;
+    height: 178px;
+    background: var(--orange);
+    color: var(--black);
+  }
+
+  #stamp-hiss {
+    left: 1184px;
+    top: 292px;
+    width: 596px;
+    height: 184px;
+    background: var(--paper);
+    color: var(--black);
+    border: 2px solid var(--orange);
+  }
+
+  #stamp-static {
+    left: 560px;
+    top: 526px;
+    width: 790px;
+    height: 192px;
+    background: var(--orange);
+    color: var(--paper);
+  }
+
+  #act1-meter {
+    position: absolute;
+    left: 96px;
+    right: 96px;
+    top: 800px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .meter-label {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.18em;
+    color: rgba(243, 239, 231, 0.56);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  #act1-meter-track {
+    position: relative;
+    flex: 1;
+    height: 22px;
+    display: flex;
+    gap: 6px;
+  }
+
+  .act1-seg {
+    flex: 1;
+    height: 100%;
+    background: rgba(243, 239, 231, 0.1);
+  }
+
+  #act1-db-val {
+    font-family: var(--font-mono);
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--orange);
+    min-width: 176px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Sub-beat 1B — Tactile Off-White Problem Poster */
+  #act1-paper {
+    z-index: 2;
+    background: var(--paper);
+    overflow: hidden;
+    clip-path: inset(0 100% 0 0);
+  }
+
+  #act1-wipe-edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 18px;
+    background: var(--orange);
+    z-index: 6;
+    pointer-events: none;
+  }
+
+  #act1b-eyebrow {
+    left: 96px;
+    top: 152px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+
+  #act1b-title {
+    left: 96px;
+    top: 198px;
+    color: var(--black);
+  }
+
+  #act1b-line1 {
+    font-size: 176px;
+    font-weight: 800;
+    line-height: 0.89;
+    letter-spacing: -0.058em;
+    color: var(--black);
+  }
+
+  #act1b-line2 {
+    font-size: 238px;
+    font-weight: 900;
+    line-height: 0.86;
+    letter-spacing: -0.062em;
+    color: var(--orange);
+  }
+
+  #act1b-specs {
+    right: 96px;
+    top: 210px;
+    width: 380px;
+    border-left: 2px solid var(--black);
+    padding-left: 26px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.11em;
+    color: var(--black);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .spec-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--rule-dark);
+  }
+
+  .spec-row:last-child { border-bottom: none; }
+  .spec-key { color: var(--ink-muted); }
+  .spec-val { font-weight: 700; }
+  .spec-val.hot { color: var(--orange); }
+
+  #act1b-ribbon-wrap {
+    position: absolute;
+    left: 96px;
+    top: 642px;
+    width: 1728px;
+    height: 224px;
+    border-top: 2px solid var(--black);
+    border-bottom: 2px solid var(--black);
+    background: var(--paper-dirty);
+    overflow: hidden;
+  }
+
+  #act1b-ribbon-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1728px;
+    height: 224px;
+  }
+
+  /* =========================================================
+     ACT II — HUSH STUDIO EDITOR (2.42 - 5.65s)
+     ========================================================= */
+  #act2 {
+    z-index: 20;
+    background: var(--paper);
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #editor {
+    position: absolute;
+    left: 96px;
+    top: 132px;
+    width: 1728px;
+    height: 816px;
+    background: var(--paper-bright);
+    border: 2.5px solid var(--black);
+    border-radius: 6px;
+    box-shadow: 16px 16px 0 rgba(14, 13, 11, 0.085);
+    overflow: hidden;
+  }
+
+  /* Top transport bar */
+  #ed-top {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 68px;
+    background: var(--black);
+    color: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+  }
+
+  .ed-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .ed-logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 5px;
+    background: var(--orange);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ed-brand-name {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--paper);
+  }
+
+  .ed-divider-v {
+    width: 1px;
+    height: 22px;
+    background: rgba(243, 239, 231, 0.24);
+    margin: 0 6px;
+  }
+
+  .ed-filename {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    color: rgba(243, 239, 231, 0.7);
+  }
+
+  .ed-transport {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .tr-btn {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(243, 239, 231, 0.22);
+    border-radius: 4px;
+    color: rgba(243, 239, 231, 0.85);
+  }
+
+  .tr-btn.playing {
+    background: var(--orange);
+    border-color: var(--orange);
+    color: var(--black);
+  }
+
+  #ed-timecode {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--paper);
+    min-width: 112px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ed-format {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: rgba(243, 239, 231, 0.48);
+  }
+
+  #ed-status-chip {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    padding: 8px 14px;
+    border-radius: 3px;
+    border: 1px solid rgba(243, 239, 231, 0.28);
+    color: var(--paper);
+    background: transparent;
+    text-transform: uppercase;
+    min-width: 148px;
+    text-align: center;
+  }
+
+  /* Timeline ruler row */
+  #ed-ruler {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 68px;
+    height: 44px;
+    background: #EBE4D8;
+    border-bottom: 1.5px solid var(--black);
+    display: flex;
+  }
+
+  #ed-ruler-corner {
+    width: 248px;
+    height: 100%;
+    border-right: 1.5px solid var(--black);
+    display: flex;
+    align-items: center;
+    padding: 0 22px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    color: var(--ink-muted);
+    justify-content: space-between;
+  }
+
+  #ed-ruler-scale {
+    position: relative;
+    flex: 1;
+    height: 100%;
+  }
+
+  #ed-ruler-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1475px;
+    height: 44px;
+  }
+
+  /* Track row */
+  #ed-track-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 112px;
+    height: 486px;
+    border-bottom: 1.5px solid var(--black);
+    display: flex;
+  }
+
+  #ed-track-head {
+    width: 248px;
+    height: 100%;
+    border-right: 1.5px solid var(--black);
+    background: var(--paper);
+    padding: 24px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .th-index {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: var(--orange);
+  }
+
+  .th-title {
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--black);
+    margin-top: 6px;
+  }
+
+  .th-sub {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+    margin-top: 4px;
+  }
+
+  .th-buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 18px;
+  }
+
+  .th-btn {
+    width: 40px;
+    height: 34px;
+    border: 1.5px solid var(--black);
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--black);
+    background: var(--paper-bright);
+  }
+
+  #th-fx-btn {
+    flex: 1;
+    letter-spacing: 0.08em;
+  }
+
+  .th-meter-box {
+    flex: 1;
+    display: flex;
+    gap: 14px;
+    margin: 22px 0 18px;
+    align-items: stretch;
+  }
+
+  .vu-col {
+    width: 24px;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 4px;
+  }
+
+  .vu-seg {
+    flex: 1;
+    background: rgba(14, 13, 11, 0.1);
+    border-radius: 1px;
+  }
+
+  .vu-scale {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    padding: 2px 0;
+  }
+
+  .vu-floor-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-end;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vu-floor-label {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--ink-muted);
+  }
+
+  #th-floor-val {
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--black);
+    margin-top: 3px;
+  }
+
+  .th-foot {
+    border-top: 1px solid var(--rule-dark);
+    padding-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #ed-wave-wrap {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    background: #F6F2EB;
+    overflow: hidden;
+  }
+
+  #ed-wave-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1475px;
+    height: 486px;
+  }
+
+  #ed-noise-callout {
+    position: absolute;
+    left: 462px;
+    top: 44px;
+    transform: translateX(-50%);
+    padding: 7px 12px;
+    background: var(--black);
+    color: var(--paper);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  #ed-noise-callout::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    width: 1.5px;
+    height: 120px;
+    background: var(--black);
+    opacity: 0.55;
+  }
+
+  #ed-clean-callout {
+    position: absolute;
+    left: 462px;
+    top: 44px;
+    transform: translateX(-50%);
+    padding: 7px 12px;
+    background: var(--orange);
+    color: var(--black);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    border-radius: 3px;
+    opacity: 0;
+    white-space: nowrap;
+  }
+
+  #ed-clean-callout::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    width: 1.5px;
+    height: 168px;
+    background: var(--orange);
+    opacity: 0.72;
+  }
+
+  /* Bottom precision dock */
+  #ed-dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 598px;
+    bottom: 0;
+    background: var(--paper);
+    display: flex;
+  }
+
+  #dock-toggle-col {
+    width: 572px;
+    border-right: 1.5px solid var(--black);
+    padding: 28px 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .dock-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+  }
+
+  .toggle-title {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    color: var(--black);
+  }
+
+  .toggle-sub {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink-muted);
+    margin-top: 8px;
+  }
+
+  #nr-switch-wrap {
+    position: relative;
+    width: 140px;
+    height: 66px;
+    flex-shrink: 0;
+  }
+
+  #nr-focus-ring {
+    position: absolute;
+    inset: -8px;
+    border-radius: 999px;
+    border: 2.5px solid var(--orange);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #nr-ripple-1,
+  #nr-ripple-2 {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 140px;
+    height: 140px;
+    margin-left: -70px;
+    margin-top: -70px;
+    border-radius: 50%;
+    border: 2.5px solid var(--orange);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #nr-switch {
+    position: relative;
+    width: 140px;
+    height: 66px;
+    border-radius: 999px;
+    background: #D8D0C2;
+    border: 2.5px solid var(--black);
+    overflow: hidden;
+  }
+
+  #nr-switch-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--orange);
+    opacity: 0;
+  }
+
+  #nr-switch-label-on,
+  #nr-switch-label-off {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+  }
+
+  #nr-switch-label-off {
+    right: 18px;
+    color: var(--black);
+    opacity: 0.72;
+  }
+
+  #nr-switch-label-on {
+    left: 20px;
+    color: var(--black);
+    opacity: 0;
+  }
+
+  #nr-thumb {
+    position: absolute;
+    left: 7px;
+    top: 6px;
+    width: 49px;
+    height: 49px;
+    border-radius: 50%;
+    background: var(--paper-bright);
+    border: 2.5px solid var(--black);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    will-change: transform;
+  }
+
+  #nr-thumb-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--black);
+  }
+
+  .reduction-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .red-track {
+    position: relative;
+    flex: 1;
+    height: 8px;
+    background: #DDD5C7;
+    overflow: hidden;
+  }
+
+  #red-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: var(--orange);
+  }
+
+  #red-pct {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--black);
+    min-width: 58px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Col 2: FFT Spectrum */
+  #dock-fft-col {
+    width: 608px;
+    border-right: 1.5px solid var(--black);
+    padding: 28px 34px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  #ed-fft-canvas {
+    width: 540px;
+    height: 108px;
+    margin-top: 8px;
+  }
+
+  .fft-axis {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--ink-muted);
+  }
+
+  /* Col 3: Telemetry */
+  #dock-stats-col {
+    flex: 1;
+    padding: 28px 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 18px;
+  }
+
+  .stat-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .stat-k {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--ink-muted);
+  }
+
+  .stat-v {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--black);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-v.hot {
+    color: var(--orange);
+  }
+
+  .proc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: var(--ink-muted);
+    margin-bottom: 8px;
+  }
+
+  .proc-track {
+    position: relative;
+    height: 6px;
+    background: #DDD5C7;
+    overflow: hidden;
+  }
+
+  #proc-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: var(--black);
+  }
+
+  /* Custom Swiss Cursor */
+  #cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 52px;
+    height: 64px;
+    z-index: 65;
+    pointer-events: none;
+    transform-origin: 0px 0px;
+    opacity: 0;
+    filter: drop-shadow(0 8px 14px rgba(14, 13, 11, 0.28));
+    will-change: transform, opacity;
+  }
+
+  /* =========================================================
+     ACT III — BEFORE / AFTER SPLIT (5.50 - 7.98s)
+     ========================================================= */
+  #act3 {
+    z-index: 30;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #ba-before {
+    background: var(--paper-dirty);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(14, 13, 11, 0.025) 0px,
+      rgba(14, 13, 11, 0.025) 1px,
+      transparent 1px,
+      transparent 10px
+    );
+  }
+
+  #ba-after {
+    background: var(--black);
+    clip-path: inset(0 0 0 50%);
+  }
+
+  .ba-head {
+    position: absolute;
+    top: 132px;
+    width: 720px;
+  }
+
+  #ba-head-before {
+    left: 104px;
+    color: var(--black);
+  }
+
+  #ba-head-after {
+    right: 104px;
+    text-align: right;
+    color: var(--paper);
+  }
+
+  .ba-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .ba-chip {
+    padding: 5px 11px;
+    border-radius: 3px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+
+  .ba-chip-before {
+    border: 1.5px solid var(--black);
+    color: var(--black);
+  }
+
+  .ba-chip-after {
+    background: var(--orange);
+    color: var(--black);
+    font-weight: 800;
+  }
+
+  .ba-title {
+    font-size: 112px;
+    font-weight: 900;
+    letter-spacing: -0.06em;
+    line-height: 0.9;
+    margin-top: 12px;
+  }
+
+  #ba-title-before { color: #3D3730; }
+  #ba-title-after { color: var(--paper); }
+
+  .ba-metric {
+    margin-top: 14px;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #ba-metric-before { color: #6B6256; }
+  #ba-metric-after { color: var(--orange); }
+
+  .ba-wave-canvas {
+    position: absolute;
+    left: 96px;
+    top: 344px;
+    width: 1728px;
+    height: 440px;
+  }
+
+  /* Technical gap annotations */
+  .ba-note {
+    position: absolute;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  #ba-note-before-1 {
+    left: 632px;
+    top: 760px;
+    transform: translateX(-50%);
+    color: #5D5449;
+  }
+
+  #ba-note-after-1 {
+    left: 1202px;
+    top: 760px;
+    transform: translateX(-50%);
+    color: var(--orange);
+  }
+
+  .ba-bracket {
+    width: 168px;
+    height: 14px;
+    border-left: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    margin-bottom: 10px;
+    opacity: 0.76;
+  }
+
+  .ba-foot-strip {
+    position: absolute;
+    left: 104px;
+    right: 104px;
+    bottom: 148px;
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #ba-foot-before { color: #6B6256; }
+  #ba-foot-after { color: rgba(243, 239, 231, 0.72); }
+
+  /* Split curtain vertical divider */
+  #ba-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 960px;
+    width: 4px;
+    margin-left: -2px;
+    background: var(--orange);
+    z-index: 12;
+  }
+
+  #ba-handle {
+    position: absolute;
+    left: 50%;
+    top: 564px;
+    width: 68px;
+    height: 68px;
+    margin-left: -34px;
+    margin-top: -34px;
+    border-radius: 50%;
+    background: var(--orange);
+    border: 3px solid var(--black);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 26px rgba(14, 13, 11, 0.28);
+  }
+
+  #ba-handle-tag {
+    position: absolute;
+    left: 50%;
+    top: 286px;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    background: var(--black);
+    color: var(--paper);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    white-space: nowrap;
+    border: 1.5px solid var(--orange);
+    border-radius: 3px;
+  }
+
+  /* Split-aware dark chrome clone for Act III left half */
+  #chrome-dark-split {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 81;
+    color: var(--black);
+    opacity: 0;
+    clip-path: inset(0 50% 0 0);
+  }
+
+  #chrome-dark-split .chrome-rule {
+    background: var(--rule-dark);
+  }
+
+  /* =========================================================
+     ACT IV — BRAND LOCKUP (7.75 - 10.00s)
+     ========================================================= */
+  #act4 {
+    z-index: 40;
+    background: var(--black);
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  #act4-horizon {
+    position: absolute;
+    left: 50%;
+    top: 564px;
+    width: 1728px;
+    height: 2px;
+    background: var(--orange);
+    transform: translateX(-50%) scaleX(1);
+    transform-origin: center center;
+  }
+
+  #act4-lockup {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 298px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  #brand-row {
+    display: flex;
+    align-items: center;
+    gap: 48px;
+  }
+
+  #hush-emblem {
+    width: 176px;
+    height: 176px;
+    border-radius: 14px;
+    background: var(--orange);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+
+  #hush-wordmark {
+    display: flex;
+    align-items: baseline;
+    font-size: 238px;
+    font-weight: 800;
+    letter-spacing: -0.062em;
+    line-height: 0.86;
+    color: var(--paper);
+    padding-bottom: 10px;
+  }
+
+  .wm-char-mask {
+    display: inline-block;
+    overflow: hidden;
+    padding-right: 4px;
+    margin-right: -4px;
+  }
+
+  .wm-char {
+    display: inline-block;
+    will-change: transform;
+  }
+
+  #act4-rule {
+    position: relative;
+    width: 860px;
+    height: 1px;
+    background: rgba(243, 239, 231, 0.24);
+    margin-top: 58px;
+    transform-origin: center center;
+  }
+
+  #act4-rule-pip {
+    position: absolute;
+    left: 50%;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    margin-left: -3.5px;
+    background: var(--orange);
+  }
+
+  #act4-tagline {
+    margin-top: 38px;
+    font-size: 46px;
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    color: var(--paper);
+    overflow: hidden;
+  }
+
+  #act4-tagline .accent {
+    color: var(--orange);
+    font-weight: 700;
+  }
+
+  #act4-cta-row {
+    margin-top: 54px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  #act4-cta-btn {
+    padding: 15px 34px;
+    background: var(--orange);
+    color: var(--black);
+    font-family: var(--font-mono);
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    border-radius: 3px;
+  }
+
+  #act4-cta-meta {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    color: rgba(243, 239, 231, 0.6);
+    text-transform: uppercase;
+  }
+
+  #act4-pillars {
+    position: absolute;
+    left: 96px;
+    right: 96px;
+    bottom: 132px;
+    display: flex;
+    justify-content: center;
+    gap: 72px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    color: rgba(243, 239, 231, 0.48);
+    text-transform: uppercase;
+  }
+
+  .pillar-dot {
+    color: var(--orange);
+    margin-right: 10px;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- Subtle Swiss architectural columns -->
+  <div id="grid-overlay">
+    <div class="grid-col" style="left: 96px;"></div>
+    <div class="grid-col" style="left: 384px;"></div>
+    <div class="grid-col" style="left: 672px;"></div>
+    <div class="grid-col" style="left: 960px;"></div>
+    <div class="grid-col" style="left: 1248px;"></div>
+    <div class="grid-col" style="left: 1536px;"></div>
+    <div class="grid-col" style="left: 1824px;"></div>
+  </div>
+
+  <!-- ================= ACT I: THE PROBLEM ================= -->
+  <section id="act1" class="full">
+    <div id="act1-dark" class="full">
+      <div id="act1-hero-type" class="abs">
+        <span class="mask-line"><span id="act1-great" class="mask-inner">GREAT</span></span>
+        <span class="mask-line"><span id="act1-take" class="mask-inner">TAKE.</span></span>
+      </div>
+
+      <div id="act1-submeta">
+        <div>INPUT 01 · UNPROCESSED</div>
+        <div>48 KHZ / 24-BIT</div>
+        <div id="act1-status-flag" style="color:var(--orange);font-weight:700;">REC · LIVE</div>
+      </div>
+
+      <canvas id="act1-wave-canvas" width="3456" height="560"></canvas>
+
+      <div id="stamp-hum" class="noise-stamp">
+        <div class="noise-stamp-meta"><span>HUM · 60 HZ</span><span>[ 01 ]</span></div>
+        <div class="noise-stamp-word">HUM.</div>
+      </div>
+      <div id="stamp-hiss" class="noise-stamp">
+        <div class="noise-stamp-meta"><span>AC HISS · 8.4 KHZ</span><span>[ 02 ]</span></div>
+        <div class="noise-stamp-word">HISS.</div>
+      </div>
+      <div id="stamp-static" class="noise-stamp">
+        <div class="noise-stamp-meta"><span>ROOM NOISE · -19.4 DB</span><span>[ 03 ]</span></div>
+        <div class="noise-stamp-word">STATIC.</div>
+      </div>
+
+      <div id="act1-meter">
+        <span class="meter-label">NOISE FLOOR</span>
+        <div id="act1-meter-track"></div>
+        <span id="act1-db-val">-38.2 dB</span>
+      </div>
+    </div>
+
+    <!-- Polarity flip to tactile off-white paper -->
+    <div id="act1-paper" class="full">
+      <div id="act1b-eyebrow" class="abs">[ PROBLEM · 01 ] &nbsp; RAW MICROPHONE CAPTURE</div>
+      <div id="act1b-title" class="abs">
+        <span class="mask-line"><span id="act1b-line1" class="mask-inner">BURIED IN</span></span>
+        <span class="mask-line"><span id="act1b-line2" class="mask-inner">NOISE.</span></span>
+      </div>
+
+      <div id="act1b-specs" class="abs">
+        <div class="spec-row"><span class="spec-key">NOISE FLOOR</span><span class="spec-val hot">-22.4 dB</span></div>
+        <div class="spec-row"><span class="spec-key">60 HZ HUM</span><span class="spec-val">+14.2 dB</span></div>
+        <div class="spec-row"><span class="spec-key">CLARITY</span><span class="spec-val">41%</span></div>
+        <div class="spec-row"><span class="spec-key">STATUS</span><span class="spec-val hot">UNUSABLE</span></div>
+      </div>
+
+      <div id="act1b-ribbon-wrap">
+        <canvas id="act1b-ribbon-canvas" width="3456" height="448"></canvas>
+      </div>
+    </div>
+
+    <div id="act1-wipe-edge"></div>
+  </section>
+
+  <!-- ================= ACT II: HUSH STUDIO EDITOR ================= -->
+  <section id="act2" class="full">
+    <div id="editor">
+      <!-- Top transport bar -->
+      <div id="ed-top">
+        <div class="ed-brand">
+          <div class="ed-logo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="8" width="3" height="8" rx="1.2" fill="#F3EFE7"/>
+              <rect x="7" y="4" width="3" height="16" rx="1.2" fill="#F3EFE7"/>
+              <rect x="12" y="9" width="3" height="6" rx="1.2" fill="#F3EFE7"/>
+              <rect x="17" y="10.7" width="5" height="2.6" rx="1.2" fill="#F3EFE7"/>
+            </svg>
+          </div>
+          <span class="ed-brand-name">Hush</span>
+          <span class="ed-divider-v"></span>
+          <span class="ed-filename">INTERVIEW_EP04_MASTER.WAV</span>
+        </div>
+
+        <div class="ed-transport">
+          <div class="tr-btn">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
+              <rect x="1" y="2" width="2" height="8"/><path d="M10.5 2L4 6l6.5 4V2z"/>
+            </svg>
+          </div>
+          <div class="tr-btn playing">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
+              <rect x="2" y="1.5" width="2.8" height="9"/><rect x="7.2" y="1.5" width="2.8" height="9"/>
+            </svg>
+          </div>
+          <div class="tr-btn">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
+              <path d="M1.5 2L8 6l-6.5 4V2z"/><rect x="9" y="2" width="2" height="8"/>
+            </svg>
+          </div>
+          <span id="ed-timecode">00:12.40</span>
+          <span class="ed-format">48 KHZ · 24-BIT</span>
+        </div>
+
+        <div id="ed-status-chip">RAW INPUT</div>
+      </div>
+
+      <!-- Ruler -->
+      <div id="ed-ruler">
+        <div id="ed-ruler-corner"><span>TRACK</span><span>01 / MONO</span></div>
+        <div id="ed-ruler-scale">
+          <canvas id="ed-ruler-canvas" width="2950" height="88"></canvas>
+        </div>
+      </div>
+
+      <!-- Main track -->
+      <div id="ed-track-row">
+        <div id="ed-track-head">
+          <div>
+            <div class="th-index">CH 01</div>
+            <div class="th-title">Host Mic</div>
+            <div class="th-sub">Dynamic · Cardioid</div>
+            <div class="th-buttons">
+              <div class="th-btn">M</div>
+              <div class="th-btn">S</div>
+              <div id="th-fx-btn" class="th-btn">FX · NR</div>
+            </div>
+          </div>
+
+          <div class="th-meter-box">
+            <div id="vu-l" class="vu-col"></div>
+            <div id="vu-r" class="vu-col"></div>
+            <div class="vu-scale">
+              <span>0</span>
+              <span>-6</span>
+              <span>-12</span>
+              <span>-24</span>
+              <span>-48</span>
+            </div>
+            <div class="vu-floor-info">
+              <span class="vu-floor-label">FLOOR</span>
+              <span id="th-floor-val">-22.4</span>
+            </div>
+          </div>
+
+          <div class="th-foot">
+            <span>GAIN +3.0</span>
+            <span id="th-peak-val">PK -2.1 dB</span>
+          </div>
+        </div>
+
+        <div id="ed-wave-wrap">
+          <canvas id="ed-wave-canvas" width="2950" height="972"></canvas>
+          <div id="ed-noise-callout"><span class="chrome-dot" style="margin-right:0;width:6px;height:6px;"></span>ROOM NOISE · -22.4 dB</div>
+          <div id="ed-clean-callout">SILENCE · -74.2 dB</div>
+        </div>
+      </div>
+
+      <!-- Bottom dock -->
+      <div id="ed-dock">
+        <div id="dock-toggle-col">
+          <div class="dock-eyebrow">
+            <span>PLUGIN · VOICE ISOLATION</span>
+            <span id="nr-mode-tag">STANDBY</span>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-title">Noise Removal</div>
+              <div class="toggle-sub">Adaptive hum &amp; hiss suppression</div>
+            </div>
+
+            <div id="nr-switch-wrap">
+              <div id="nr-ripple-1"></div>
+              <div id="nr-ripple-2"></div>
+              <div id="nr-focus-ring"></div>
+              <div id="nr-switch">
+                <div id="nr-switch-fill"></div>
+                <span id="nr-switch-label-on">ON</span>
+                <span id="nr-switch-label-off">OFF</span>
+                <div id="nr-thumb"><div id="nr-thumb-dot"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="reduction-bar-row">
+            <span class="dock-eyebrow" style="min-width:96px;">REDUCTION</span>
+            <div class="red-track"><div id="red-fill"></div></div>
+            <span id="red-pct">0%</span>
+          </div>
+        </div>
+
+        <div id="dock-fft-col">
+          <div class="dock-eyebrow">
+            <span>FREQUENCY SPECTRUM</span>
+            <span>60 HZ – 16 KHZ</span>
+          </div>
+          <canvas id="ed-fft-canvas" width="1080" height="216"></canvas>
+          <div class="fft-axis">
+            <span>HUM 60 HZ</span>
+            <span>VOCAL FORMANT 1.2 KHZ</span>
+            <span>HISS 12 KHZ</span>
+          </div>
+        </div>
+
+        <div id="dock-stats-col">
+          <div class="dock-eyebrow">
+            <span>SIGNAL METRICS</span>
+            <span id="stats-engine-tag">BYPASSED</span>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <span class="stat-k">NOISE FLOOR</span>
+              <span id="stat-floor" class="stat-v">-22.4</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">CLARITY</span>
+              <span id="stat-clarity" class="stat-v">41%</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-k">LATENCY</span>
+              <span class="stat-v">2.4ms</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="proc-row">
+              <span id="proc-label">AWAITING PROCESSING</span>
+              <span id="proc-pct">0%</span>
+            </div>
+            <div class="proc-track"><div id="proc-fill"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom precision Swiss cursor (tip anchored at 0,0) -->
+    <svg id="cursor" width="52" height="64" viewBox="0 0 52 64" fill="none">
+      <path d="M2 2L2 46L14 35.5L23.5 55L31.5 51.2L22 31.8L38 30.8L2 2Z"
+            fill="#0E0D0B" stroke="#FAF7F2" stroke-width="3" stroke-linejoin="round"/>
+    </svg>
+  </section>
+
+  <!-- ================= ACT III: BEFORE / AFTER ================= -->
+  <section id="act3" class="full">
+    <!-- Left / Base: BEFORE -->
+    <div id="ba-before" class="full">
+      <div id="ba-head-before" class="ba-head">
+        <div class="ba-eyebrow">
+          <span class="ba-chip ba-chip-before">01 · BEFORE</span>
+          <span>RAW MICROPHONE</span>
+        </div>
+        <div id="ba-title-before" class="ba-title">BEFORE</div>
+        <div id="ba-metric-before" class="ba-metric">NOISE FLOOR -22.4 dB &nbsp;·&nbsp; CLARITY 41%</div>
+      </div>
+
+      <canvas id="ba-before-canvas" class="ba-wave-canvas" width="3456" height="880"></canvas>
+
+      <div id="ba-note-before-1" class="ba-note">
+        <div class="ba-bracket"></div>
+        <span>ROOM HISS · 60 HZ</span>
+      </div>
+
+      <div id="ba-foot-before" class="ba-foot-strip">
+        <span>HUM + HISS + ROOM TONE</span>
+        <span>UNPROCESSED · 48 KHZ</span>
+      </div>
+    </div>
+
+    <!-- Right / Clipped overlay: AFTER -->
+    <div id="ba-after" class="full">
+      <div id="ba-head-after" class="ba-head">
+        <div class="ba-eyebrow">
+          <span>96% REDUCTION</span>
+          <span class="ba-chip ba-chip-after">02 · AFTER</span>
+        </div>
+        <div id="ba-title-after" class="ba-title">AFTER</div>
+        <div id="ba-metric-after" class="ba-metric">NOISE FLOOR -74.2 dB &nbsp;·&nbsp; CLARITY 99%</div>
+      </div>
+
+      <canvas id="ba-after-canvas" class="ba-wave-canvas" width="3456" height="880"></canvas>
+
+      <div id="ba-note-after-1" class="ba-note">
+        <div class="ba-bracket" style="width:154px;"></div>
+        <span>DEAD SILENCE · -74.2 dB</span>
+      </div>
+
+      <div id="ba-foot-after" class="ba-foot-strip">
+        <span>HUSH ISOLATION ACTIVE</span>
+        <span>PURE VOICE · ZERO STATIC</span>
+      </div>
+    </div>
+
+    <!-- Animated Swiss wipe divider -->
+    <div id="ba-divider">
+      <div id="ba-handle-tag">RAW &nbsp;⇄&nbsp; HUSH</div>
+      <div id="ba-handle">
+        <svg width="30" height="22" viewBox="0 0 30 22" fill="none">
+          <path d="M10.5 3L3 11L10.5 19" stroke="#0E0D0B" stroke-width="3" stroke-linecap="square"/>
+          <path d="M19.5 3L27 11L19.5 19" stroke="#0E0D0B" stroke-width="3" stroke-linecap="square"/>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ACT IV: BRAND LOCKUP ================= -->
+  <section id="act4" class="full">
+    <div id="act4-horizon"></div>
+
+    <div id="act4-lockup">
+      <div id="brand-row">
+        <div id="hush-emblem">
+          <svg id="hush-mark-svg" width="124" height="124" viewBox="0 0 124 124" fill="none">
+            <rect id="hm-b1" x="10" y="38" width="13" height="48" rx="4" fill="#F3EFE7"/>
+            <rect id="hm-b2" x="32" y="14" width="13" height="96" rx="4" fill="#F3EFE7"/>
+            <rect id="hm-b3" x="54" y="32" width="13" height="60" rx="4" fill="#F3EFE7"/>
+            <rect id="hm-b4" x="76" y="48" width="13" height="28" rx="4" fill="#F3EFE7"/>
+            <rect id="hm-dash" x="96" y="56.5" width="20" height="11" rx="3.5" fill="#0E0D0B"/>
+          </svg>
+        </div>
+
+        <div id="hush-wordmark">
+          <span class="wm-char-mask"><span class="wm-char" id="wm-0">H</span></span>
+          <span class="wm-char-mask"><span class="wm-char" id="wm-1">u</span></span>
+          <span class="wm-char-mask"><span class="wm-char" id="wm-2">s</span></span>
+          <span class="wm-char-mask"><span class="wm-char" id="wm-3">h</span></span>
+        </div>
+      </div>
+
+      <div id="act4-rule"><div id="act4-rule-pip"></div></div>
+
+      <div id="act4-tagline">
+        <span class="mask-line"><span id="act4-tag-inner" class="mask-inner">Hear the voice. <span class="accent">Not the room.</span></span></span>
+      </div>
+
+      <div id="act4-cta-row">
+        <div id="act4-cta-btn">hush.audio</div>
+        <div id="act4-cta-meta">Try Free &nbsp;·&nbsp; Mac &amp; Web</div>
+      </div>
+    </div>
+
+    <div id="act4-pillars">
+      <span><span class="pillar-dot">■</span>96% Noise Reduction</span>
+      <span><span class="pillar-dot">■</span>2.4 ms Real-Time</span>
+      <span><span class="pillar-dot">■</span>48 kHz Studio Output</span>
+    </div>
+  </section>
+
+  <!-- Persistent Swiss Architectural Frame -->
+  <div id="chrome">
+    <div class="reg-mark" style="left:50px;top:48px;"></div>
+    <div class="reg-mark" style="right:50px;top:48px;"></div>
+    <div class="reg-mark" style="left:50px;bottom:48px;"></div>
+    <div class="reg-mark" style="right:50px;bottom:48px;"></div>
+
+    <div class="chrome-rule top"></div>
+    <div class="chrome-rule bottom"></div>
+
+    <div class="chrome-bar top">
+      <div><span id="chrome-dot" class="chrome-dot"></span><span id="chrome-left-top">HUSH · LAUNCH FILM</span></div>
+      <div class="act-pips">
+        <span class="act-pip active" id="pip-0"></span>
+        <span class="act-pip" id="pip-1"></span>
+        <span class="act-pip" id="pip-2"></span>
+        <span class="act-pip" id="pip-3"></span>
+      </div>
+      <div id="chrome-tc">00:00.00 / 00:10.00</div>
+    </div>
+
+    <div class="chrome-bar bottom">
+      <div id="chrome-left-bot">RAW SIGNAL · UNPROCESSED</div>
+      <div id="chrome-right-bot">1920 × 1080 · 120 BPM</div>
+    </div>
+  </div>
+
+  <!-- Split-polarity dark chrome mirror for Act III BEFORE side -->
+  <div id="chrome-dark-split">
+    <div class="reg-mark" style="left:50px;top:48px;"></div>
+    <div class="reg-mark" style="right:50px;top:48px;"></div>
+    <div class="reg-mark" style="left:50px;bottom:48px;"></div>
+    <div class="reg-mark" style="right:50px;bottom:48px;"></div>
+    <div class="chrome-rule top"></div>
+    <div class="chrome-rule bottom"></div>
+    <div class="chrome-bar top">
+      <div><span class="chrome-dot"></span>HUSH · COMPARISON</div>
+      <div class="act-pips">
+        <span class="act-pip"></span>
+        <span class="act-pip"></span>
+        <span class="act-pip active"></span>
+        <span class="act-pip"></span>
+      </div>
+      <div id="chrome-dark-tc">00:00.00 / 00:10.00</div>
+    </div>
+    <div class="chrome-bar bottom">
+      <div>SAME TAKE · SIDE BY SIDE</div>
+      <div>-22.4 dB → -74.2 dB</div>
+    </div>
+  </div>
+
+  <!-- Deterministic Paper/Film Grain Overlay -->
+  <div id="grain"></div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const DURATION = 10.0;
+  const STAGE_W = 1920;
+  const STAGE_H = 1080;
+
+  // Exact editor toggle switch knob target coordinates in 1920×1080 stage space
+  // editor left=96, top=132 | dock top=598 | toggle-col width=572, pad=36
+  // switch width=140 aligned right => left=492, right=632; OFF thumb left center ≈ 525, y ≈ 837
+  const TOGGLE_TARGET_X = 528;
+  const TOGGLE_TARGET_Y = 837;
+
+  // ---- Pure math & easing helpers ----
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const seg = (t, t0, t1) => clamp((t - t0) / (t1 - t0), 0, 1);
+
+  const easeOutQuart = (u) => 1 - Math.pow(1 - u, 4);
+  const easeOutQuint = (u) => 1 - Math.pow(1 - u, 5);
+  const easeOutExpo = (u) => (u >= 1 ? 1 : 1 - Math.pow(2, -10 * u));
+  const easeInCubic = (u) => u * u * u;
+  const easeInOutCubic = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+  const easeInOutQuart = (u) => (u < 0.5 ? 8 * u * u * u * u : 1 - Math.pow(-2 * u + 2, 4) / 2);
+
+  // Analytical damped spring step (0 -> 1) with taut Swiss snap and subtle overshoot
+  function springSnap(u, freq = 11.5, damp = 0.72) {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    const wd = freq * Math.sqrt(1 - damp * damp);
+    const decay = Math.exp(-damp * freq * u);
+    const val = 1 - decay * (Math.cos(wd * u) + ((damp * freq) / wd) * Math.sin(wd * u));
+    const endDecay = Math.exp(-damp * freq);
+    const endVal = 1 - endDecay * (Math.cos(wd) + ((damp * freq) / wd) * Math.sin(wd));
+    return val / endVal;
+  }
+
+  // Deterministic seeded PRNG
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const hash1 = (i) => {
+    let n = Math.sin(i * 127.1 + 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  };
+
+  // ---- Responsive 1920x1080 fit scaling ----
+  const stage = document.getElementById("stage");
+  function fitStage() {
+    const scale = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
+    stage.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(6)})`;
+  }
+  window.addEventListener("resize", fitStage);
+  fitStage();
+
+  // ---- Generate deterministic tactile paper grain tile once ----
+  (function buildGrain() {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext("2d");
+    const img = g.createImageData(256, 256);
+    const rng = mulberry32(20261219);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = rng();
+      const speck = n > 0.992 ? -35 : n < 0.008 ? 28 : (n - 0.5) * 64;
+      const v = clamp(128 + speck, 0, 255);
+      img.data[i] = v;
+      img.data[i + 1] = clamp(v - 2, 0, 255);
+      img.data[i + 2] = clamp(v - 5, 0, 255);
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    document.getElementById("grain").style.backgroundImage = `url(${c.toDataURL("image/png")})`;
+  })();
+
+  // ---- Precompute realistic speech waveform (shared identically across all acts) ----
+  const SAMPLES = 360;
+  // Natural prosodic syllables [start, end, amp, shape, friction]
+  const SYLLABLES = [
+    // Phrase 1: "Most podcasts"
+    [0.045, 0.095, 0.62, 1.4, 0.15],
+    [0.102, 0.155, 0.90, 1.2, 0.25],
+    [0.163, 0.205, 0.44, 1.8, 0.35],
+    [0.211, 0.258, 0.72, 1.5, 0.22],
+    // Pause 1 (0.258 -> 0.362): visibly displays raw room hiss + tiny desk click
+    // Phrase 2: "lose their warmth"
+    [0.365, 0.422, 0.86, 1.25, 0.18],
+    [0.428, 0.464, 0.48, 1.6, 0.32],
+    [0.472, 0.542, 0.96, 1.15, 0.16],
+    [0.548, 0.588, 0.38, 1.9, 0.28],
+    // Pause 2 (0.588 -> 0.692): visibly displays raw 60Hz hum + broadband hiss
+    // Phrase 3: "to background noise"
+    [0.696, 0.734, 0.52, 1.7, 0.30],
+    [0.742, 0.795, 0.82, 1.3, 0.18],
+    [0.802, 0.848, 0.64, 1.5, 0.22],
+    [0.856, 0.916, 0.88, 1.25, 0.26],
+    [0.922, 0.954, 0.34, 2.0, 0.32]
+  ];
+
+  const WAVE = [];
+  (function buildWaveform() {
+    const rng = mulberry32(91827364);
+    for (let i = 0; i < SAMPLES; i++) {
+      const u = i / (SAMPLES - 1);
+      let env = 0;
+      let fric = 0;
+      for (const [a, b, amp, sh, fr] of SYLLABLES) {
+        if (u >= a && u <= b) {
+          const p = (u - a) / (b - a);
+          // Asymmetric speech attack-decay envelope (faster rise, warmer tail)
+          const shaped = Math.pow(Math.sin(Math.PI * Math.pow(p, 0.68)), sh);
+          const v = amp * shaped;
+          if (v > env) {
+            env = v;
+            fric = fr * (p < 0.22 || p > 0.76 ? 1.0 : 0.35);
+          }
+        }
+      }
+
+      // Organic glottal & micro-formant modulation inside voiced speech
+      const glottal =
+        0.58 +
+        0.24 * Math.sin(i * 0.92 + rng() * 0.8) +
+        0.18 * Math.sin(i * 2.35 + rng() * 0.9) +
+        0.16 * (rng() - 0.3);
+      const consonant = fric * (0.25 + rng() * 0.75);
+      const cleanTop = clamp(env * clamp(glottal + consonant * 0.4, 0.18, 1.06), 0, 0.98);
+      const cleanBot = clamp(cleanTop * (0.86 + rng() * 0.26), 0, 0.98);
+      const cleanRms = cleanTop * (0.48 + rng() * 0.16);
+
+      // Authentic dirty room noise: 60Hz hum wobble + broadband hiss grass + 2 clicks
+      const hum = 0.08 + 0.065 * Math.abs(Math.sin(u * Math.PI * 26.0));
+      const hiss = 0.10 + rng() * 0.16;
+      const roomBurst =
+        (Math.abs(u - 0.312) < 0.008 ? 0.34 * (1 - Math.abs(u - 0.312) / 0.008) : 0) +
+        (Math.abs(u - 0.635) < 0.007 ? 0.26 * (1 - Math.abs(u - 0.635) / 0.007) : 0);
+      const noiseFloor = clamp(hum * 0.55 + hiss + roomBurst, 0.08, 0.58);
+      const rawTop = clamp(Math.max(cleanTop, noiseFloor * (0.85 + rng() * 0.3)) + noiseFloor * 0.22 * (rng() > 0.3 ? 1 : 0.4), 0.07, 1.0);
+      const rawBot = clamp(Math.max(cleanBot, noiseFloor * (0.82 + rng() * 0.32)) + noiseFloor * 0.2 * (rng() > 0.35 ? 1 : 0.4), 0.07, 1.0);
+      const dcDrift = 0.025 * Math.sin(u * Math.PI * 14.5);
+
+      WAVE.push({
+        u,
+        env,
+        cleanTop,
+        cleanBot,
+        cleanRms,
+        noiseFloor,
+        rawTop,
+        rawBot,
+        dcDrift,
+        isClick: roomBurst > 0.04,
+        phase: rng() * Math.PI * 2
+      });
+    }
+  })();
+
+  // Precompute deterministic dust shards thrown off by the cleanup beam
+  const SHARDS = [];
+  (function buildShards() {
+    const rng = mulberry32(44556677);
+    for (let i = 0; i < 64; i++) {
+      SHARDS.push({
+        u: rng(),
+        vy: (rng() - 0.5) * 190,
+        vx: -(40 + rng() * 140),
+        yOff: (rng() - 0.5) * 180,
+        size: 3 + rng() * 7,
+        rot: rng() * Math.PI,
+        life: 0.16 + rng() * 0.22,
+        isOrange: rng() > 0.45
+      });
+    }
+  })();
+
+  // ---- Build segmented DOM meters once ----
+  const act1MeterTrack = document.getElementById("act1-meter-track");
+  const act1Segs = [];
+  for (let i = 0; i < 36; i++) {
+    const d = document.createElement("div");
+    d.className = "act1-seg";
+    act1MeterTrack.appendChild(d);
+    act1Segs.push(d);
+  }
+
+  const vuL = document.getElementById("vu-l");
+  const vuR = document.getElementById("vu-r");
+  const vuSegsL = [];
+  const vuSegsR = [];
+  for (let i = 0; i < 16; i++) {
+    const dl = document.createElement("div");
+    dl.className = "vu-seg";
+    vuL.appendChild(dl);
+    vuSegsL.push(dl);
+    const dr = document.createElement("div");
+    dr.className = "vu-seg";
+    vuR.appendChild(dr);
+    vuSegsR.push(dr);
+  }
+
+  // ---- Cache DOM references ----
+  const el = (id) => document.getElementById(id);
+  const act1 = el("act1");
+  const act1Great = el("act1-great");
+  const act1Take = el("act1-take");
+  const act1HeroType = el("act1-hero-type");
+  const act1Submeta = el("act1-submeta");
+  const act1DbVal = el("act1-db-val");
+  const stampHum = el("stamp-hum");
+  const stampHiss = el("stamp-hiss");
+  const stampStatic = el("stamp-static");
+  const act1Paper = el("act1-paper");
+  const act1WipeEdge = el("act1-wipe-edge");
+  const act1bLine1 = el("act1b-line1");
+  const act1bLine2 = el("act1b-line2");
+  const act1bSpecs = el("act1b-specs");
+  const act1bRibbonWrap = el("act1b-ribbon-wrap");
+
+  const act2 = el("act2");
+  const editor = el("editor");
+  const edTimecode = el("ed-timecode");
+  const edStatusChip = el("ed-status-chip");
+  const thFxBtn = el("th-fx-btn");
+  const thFloorVal = el("th-floor-val");
+  const thPeakVal = el("th-peak-val");
+  const edNoiseCallout = el("ed-noise-callout");
+  const edCleanCallout = el("ed-clean-callout");
+  const nrSwitch = el("nr-switch");
+  const nrSwitchFill = el("nr-switch-fill");
+  const nrThumb = el("nr-thumb");
+  const nrThumbDot = el("nr-thumb-dot");
+  const nrLabelOn = el("nr-switch-label-on");
+  const nrLabelOff = el("nr-switch-label-off");
+  const nrFocusRing = el("nr-focus-ring");
+  const nrRipple1 = el("nr-ripple-1");
+  const nrRipple2 = el("nr-ripple-2");
+  const nrModeTag = el("nr-mode-tag");
+  const redFill = el("red-fill");
+  const redPct = el("red-pct");
+  const statsEngineTag = el("stats-engine-tag");
+  const statFloor = el("stat-floor");
+  const statClarity = el("stat-clarity");
+  const procLabel = el("proc-label");
+  const procPct = el("proc-pct");
+  const procFill = el("proc-fill");
+  const cursorEl = el("cursor");
+
+  const act3 = el("act3");
+  const baAfter = el("ba-after");
+  const baDivider = el("ba-divider");
+  const baHandle = el("ba-handle");
+  const baHandleTag = el("ba-handle-tag");
+  const baHeadBefore = el("ba-head-before");
+  const baHeadAfter = el("ba-head-after");
+  const baNoteBefore1 = el("ba-note-before-1");
+  const baNoteAfter1 = el("ba-note-after-1");
+  const baFootBefore = el("ba-foot-before");
+  const baFootAfter = el("ba-foot-after");
+
+  const act4 = el("act4");
+  const act4Horizon = el("act4-horizon");
+  const hushEmblem = el("hush-emblem");
+  const wmChars = [el("wm-0"), el("wm-1"), el("wm-2"), el("wm-3")];
+  const hmBars = [el("hm-b1"), el("hm-b2"), el("hm-b3"), el("hm-b4")];
+  const hmDash = el("hm-dash");
+  const act4Rule = el("act4-rule");
+  const act4TagInner = el("act4-tag-inner");
+  const act4CtaRow = el("act4-cta-row");
+  const act4Pillars = el("act4-pillars");
+
+  const chrome = el("chrome");
+  const chromeDarkSplit = el("chrome-dark-split");
+  const chromeDarkTc = el("chrome-dark-tc");
+  const chromeRules = document.querySelectorAll(".chrome-rule");
+  const chromeLeftTop = el("chrome-left-top");
+  const chromeLeftBot = el("chrome-left-bot");
+  const chromeRightBot = el("chrome-right-bot");
+  const chromeTc = el("chrome-tc");
+  const pips = [el("pip-0"), el("pip-1"), el("pip-2"), el("pip-3")];
+  const gridCols = document.querySelectorAll(".grid-col");
+  const grainEl = el("grain");
+
+  // Canvas contexts
+  const act1WaveCtx = el("act1-wave-canvas").getContext("2d");
+  const act1bRibbonCtx = el("act1b-ribbon-canvas").getContext("2d");
+  const edRulerCtx = el("ed-ruler-canvas").getContext("2d");
+  const edWaveCtx = el("ed-wave-canvas").getContext("2d");
+  const edFftCtx = el("ed-fft-canvas").getContext("2d");
+  const baBeforeCtx = el("ba-before-canvas").getContext("2d");
+  const baAfterCtx = el("ba-after-canvas").getContext("2d");
+
+  // Draw static timeline ruler once at crisp 2x
+  (function drawRulerOnce() {
+    const W = 2950;
+    const H = 88;
+    const ctx = edRulerCtx;
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = '600 22px "SF Mono", Menlo, monospace';
+    ctx.textBaseline = "top";
+    const totalSecs = 10;
+    const ticks = totalSecs * 4;
+    for (let i = 0; i <= ticks; i++) {
+      const x = 48 + ((W - 96) * i) / ticks;
+      const isMajor = i % 8 === 0;
+      const isSec = i % 4 === 0;
+      ctx.fillStyle = isMajor ? "#0E0D0B" : "rgba(14,13,11,0.34)";
+      const th = isMajor ? 28 : isSec ? 18 : 10;
+      ctx.fillRect(Math.round(x), H - th, isMajor ? 3 : 2, th);
+      if (isMajor) {
+        const sec = 10 + i / 4;
+        ctx.fillStyle = "#5E574D";
+        if (i === ticks) {
+          ctx.textAlign = "right";
+          ctx.fillText(`00:${String(sec).padStart(2, "0")}`, x - 10, 16);
+        } else {
+          ctx.textAlign = "left";
+          ctx.fillText(`00:${String(sec).padStart(2, "0")}`, x + 10, 16);
+        }
+      }
+    }
+    ctx.textAlign = "left";
+  })();
+
+  // ---- Drawing helpers ----
+  function drawAct1Wave(t) {
+    const ctx = act1WaveCtx;
+    const W = 3456;
+    const H = 560;
+    const mid = H * 0.5;
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle hairline axis
+    ctx.fillStyle = "rgba(243,239,231,0.16)";
+    ctx.fillRect(0, mid - 1, W, 2);
+
+    const invasion = easeOutQuart(seg(t, 0.55, 1.35));
+    const barCount = 240;
+    const step = W / barCount;
+    const barW = Math.max(4, step * 0.48);
+
+    for (let i = 0; i < barCount; i++) {
+      const u = i / (barCount - 1);
+      const s = WAVE[Math.floor(u * (SAMPLES - 1))];
+      const x = i * step + (step - barW) * 0.5;
+
+      // Live breathing modulation driven purely by t
+      const jitter =
+        Math.sin(t * 28.0 + i * 1.7) * 0.5 +
+        Math.sin(t * 47.0 + i * 3.1) * 0.5;
+      const noiseH =
+        (0.035 + invasion * 0.68) * (0.28 + 0.72 * hash1(i * 1.3 + Math.floor(t * 24) * 0.71)) * H * 0.44;
+      const baseSpeech = s.cleanTop * (H * 0.28) * (0.85 + 0.15 * Math.sin(t * 9.0 + i * 0.22));
+      const amp = Math.max(4, baseSpeech + noiseH * (0.65 + 0.35 * Math.abs(jitter)));
+
+      const isHotSpike = invasion > 0.2 && noiseH > baseSpeech * 0.9;
+      ctx.fillStyle = isHotSpike
+        ? (hash1(i + 9) > 0.38 ? "#FF4D00" : "rgba(255,77,0,0.48)")
+        : "rgba(243,239,231,0.88)";
+
+      ctx.fillRect(x, mid - amp, barW, amp * 2);
+    }
+
+    // Traveling orange interference line when noise spikes
+    if (invasion > 0.08) {
+      ctx.beginPath();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(255,77,0,${(0.35 + 0.45 * invasion).toFixed(3)})`;
+      for (let i = 0; i <= 160; i++) {
+        const u = i / 160;
+        const px = u * W;
+        const wob =
+          Math.sin(u * 90 + t * 26) * 28 * invasion +
+          (hash1(i * 4.3 + Math.floor(t * 20)) - 0.5) * 90 * invasion;
+        const py = mid + wob;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawAct1bRibbon(t) {
+    const ctx = act1bRibbonCtx;
+    const W = 3456;
+    const H = 448;
+    const mid = H * 0.5;
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle dirty noise band
+    ctx.fillStyle = "rgba(141,132,119,0.18)";
+    ctx.fillRect(0, mid - 92, W, 184);
+
+    // Dashed hazard lines
+    ctx.strokeStyle = "rgba(255,77,0,0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(0, mid - 92);
+    ctx.lineTo(W, mid - 92);
+    ctx.moveTo(0, mid + 92);
+    ctx.lineTo(W, mid + 92);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const step = W / SAMPLES;
+    const barW = Math.max(3, step * 0.56);
+    const vibr = 1 + 0.08 * Math.sin(t * 24);
+    for (let i = 0; i < SAMPLES; i++) {
+      const s = WAVE[i];
+      const x = i * step + (step - barW) * 0.5;
+      const top = (s.rawTop * 195 + s.dcDrift * 90) * vibr;
+      const bot = (s.rawBot * 195 - s.dcDrift * 90) * vibr;
+      const isNoise = s.env < 0.06;
+      ctx.fillStyle = isNoise ? "#8D8477" : "#0E0D0B";
+      ctx.fillRect(x, mid - top, barW, top + bot);
+      if (isNoise && hash1(i + Math.floor(t * 18)) > 0.72) {
+        ctx.fillStyle = "#FF4D00";
+        ctx.fillRect(x, mid - top - 8, barW, 8);
+      }
+    }
+  }
+
+  // Draw the hero editor waveform with live left-to-right Hush cleanup sweep
+  function drawEditorWave(t, sweepU, playheadU) {
+    const ctx = edWaveCtx;
+    const W = 2950;
+    const H = 972;
+    const mid = H * 0.5;
+    const padX = 24;
+    const innerW = W - padX * 2;
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle dB horizontal reference hairlines
+    const dbLines = [0.16, 0.34, 0.5, 0.66, 0.84];
+    ctx.fillStyle = "rgba(14,13,11,0.065)";
+    for (const f of dbLines) {
+      ctx.fillRect(0, Math.round(H * f), W, 2);
+    }
+
+    // Subtle vertical second guide lines
+    for (let k = 0; k <= 10; k++) {
+      const vx = padX + (innerW * k) / 10;
+      ctx.fillStyle = k % 2 === 0 ? "rgba(14,13,11,0.08)" : "rgba(14,13,11,0.035)";
+      ctx.fillRect(Math.round(vx), 0, 2, H);
+    }
+
+    // Shaded raw noise floor band to the RIGHT of the cleanup sweep
+    const sweepX = padX + innerW * sweepU;
+    if (sweepU < 0.999) {
+      const noiseHalfH = 104;
+      ctx.fillStyle = "rgba(141,132,119,0.14)";
+      ctx.fillRect(sweepX, mid - noiseHalfH, W - sweepX, noiseHalfH * 2);
+
+      ctx.strokeStyle = "rgba(141,132,119,0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.moveTo(sweepX, mid - noiseHalfH);
+      ctx.lineTo(W, mid - noiseHalfH);
+      ctx.moveTo(sweepX, mid + noiseHalfH);
+      ctx.lineTo(W, mid + noiseHalfH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Razor midline
+    ctx.fillStyle = "rgba(14,13,11,0.18)";
+    ctx.fillRect(padX, mid - 1.5, innerW, 3);
+    if (sweepU > 0.001) {
+      ctx.fillStyle = "#FF4D00";
+      ctx.fillRect(padX, mid - 1.5, innerW * sweepU, 3);
+    }
+
+    // Waveform sample bars
+    const step = innerW / SAMPLES;
+    const barW = Math.max(3, step * 0.56);
+    const maxAmp = 392;
+
+    for (let i = 0; i < SAMPLES; i++) {
+      const s = WAVE[i];
+      const bx = padX + i * step + (step - barW) * 0.5;
+      // Smooth local transition right behind the cleanup beam (reaches 1.0 cleanly across all samples)
+      const localClean = clamp((sweepU * 1.06 - s.u) * 28, 0, 1);
+      const isLiveQuiet = s.env < 0.04;
+
+      if (localClean < 1) {
+        // Draw dirty noise portion
+        const topRaw = s.rawTop * maxAmp;
+        const botRaw = s.rawBot * maxAmp;
+        const rawAlpha = 1 - localClean;
+        ctx.globalAlpha = rawAlpha;
+
+        if (isLiveQuiet) {
+          ctx.fillStyle = s.isClick ? "#5B4A3E" : "#8D8477";
+          const jitterY = Math.sin(t * 22 + i * 0.9) * 8;
+          ctx.fillRect(bx, mid - topRaw - jitterY * 0.3, barW, topRaw + botRaw + jitterY * 0.6);
+        } else {
+          // Outer muddy raw haze around speech
+          ctx.fillStyle = "#A3998B";
+          ctx.fillRect(bx, mid - topRaw, barW, topRaw + botRaw);
+          ctx.fillStyle = "#2E2A25";
+          const ct = s.cleanTop * maxAmp * 0.92;
+          const cb = s.cleanBot * maxAmp * 0.92;
+          ctx.fillRect(bx, mid - ct, barW, ct + cb);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      if (localClean > 0) {
+        // Draw surgical cleaned speech portion
+        ctx.globalAlpha = localClean;
+        const ct = s.cleanTop * maxAmp;
+        const cb = s.cleanBot * maxAmp;
+        if (isLiveQuiet) {
+          // Dead flat silence baseline
+          ctx.fillStyle = "#FF4D00";
+          ctx.fillRect(bx, mid - 2.5, barW + 1.5, 5);
+        } else {
+          // Sculpted rich-black speech envelope with crisp hot-orange RMS core
+          ctx.fillStyle = "#0E0D0B";
+          ctx.fillRect(bx, mid - ct, barW, ct + cb);
+          const rmsH = s.cleanRms * maxAmp;
+          ctx.fillStyle = "#FF4D00";
+          ctx.fillRect(bx, mid - rmsH, barW, rmsH * 2);
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Active orange Hush scanning beam + wake + scattered debris ticks
+    if (sweepU > 0.002 && sweepU < 0.996) {
+      const grad = ctx.createLinearGradient(sweepX - 110, 0, sweepX, 0);
+      grad.addColorStop(0, "rgba(255,77,0,0)");
+      grad.addColorStop(1, "rgba(255,77,0,0.22)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(sweepX - 110, 0, 110, H);
+
+      // Debris shards vaporizing off the beam
+      for (const sh of SHARDS) {
+        const dt = sweepU - sh.u;
+        if (dt > 0 && dt < sh.life) {
+          const p = dt / sh.life;
+          const alpha = (1 - p) * (1 - p);
+          const sx = padX + sh.u * innerW + sh.vx * dt * 1.4;
+          const sy = mid + sh.yOff + sh.vy * dt * 1.2;
+          const sz = sh.size * (1.2 - p * 0.6) * 2;
+          ctx.fillStyle = sh.isOrange
+            ? `rgba(255,77,0,${alpha.toFixed(3)})`
+            : `rgba(141,132,119,${alpha.toFixed(3)})`;
+          ctx.fillRect(sx, sy, sz, sz);
+        }
+      }
+
+      // Crisp beam core
+      ctx.fillStyle = "#FF4D00";
+      ctx.fillRect(sweepX - 3, 0, 6, H);
+
+      // Tiny beam header badge
+      ctx.fillStyle = "#0E0D0B";
+      ctx.fillRect(sweepX - 54, 18, 108, 34);
+      ctx.fillStyle = "#FF4D00";
+      ctx.font = '800 18px "SF Mono", Menlo, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("HUSH", sweepX, 36);
+      ctx.textAlign = "left";
+    }
+
+    // Playhead
+    const px = padX + innerW * clamp(playheadU, 0, 1);
+    ctx.fillStyle = "#0E0D0B";
+    ctx.fillRect(px - 1.5, 0, 3, H);
+    ctx.beginPath();
+    ctx.moveTo(px - 12, 0);
+    ctx.lineTo(px + 12, 0);
+    ctx.lineTo(px, 18);
+    ctx.closePath();
+    ctx.fillStyle = "#FF4D00";
+    ctx.fill();
+  }
+
+  // Draw live FFT analyzer bars reacting to Hush activation
+  function drawEditorFft(t, cleanAmount) {
+    const ctx = edFftCtx;
+    const W = 1080;
+    const H = 216;
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle baseline
+    ctx.fillStyle = "rgba(14,13,11,0.16)";
+    ctx.fillRect(0, H - 3, W, 3);
+    ctx.fillStyle = "rgba(14,13,11,0.06)";
+    ctx.fillRect(0, H * 0.5, W, 2);
+
+    const bars = 44;
+    const gap = 6;
+    const bw = (W - gap * (bars - 1)) / bars;
+
+    for (let i = 0; i < bars; i++) {
+      const f = i / (bars - 1);
+      // 60Hz hum spike on far left
+      const hum = Math.exp(-Math.pow((f - 0.05) / 0.055, 2)) * 0.78;
+      // Broadband hiss shelf on upper frequencies
+      const hiss = (0.28 + 0.34 * Math.pow(f, 0.7)) * (0.82 + 0.18 * Math.sin(t * 14 + i * 1.4));
+      // Warm voice formant curve (250Hz - 3.2kHz)
+      const voice =
+        (Math.exp(-Math.pow((f - 0.28) / 0.13, 2)) * 0.85 +
+          Math.exp(-Math.pow((f - 0.52) / 0.11, 2)) * 0.58) *
+        (0.65 + 0.35 * Math.abs(Math.sin(t * 5.2 + i * 0.55)));
+
+      const noiseEnergy = (hum + hiss * 0.78) * (1 - cleanAmount * 0.96);
+      const total = clamp(Math.max(noiseEnergy, voice * (0.88 + cleanAmount * 0.1)), 0.02, 0.96);
+      const bh = total * (H - 18);
+      const x = i * (bw + gap);
+      const y = H - 3 - bh;
+
+      const isNoiseDominant = noiseEnergy > voice * 0.7 && cleanAmount < 0.7;
+      ctx.fillStyle = isNoiseDominant
+        ? "#8D8477"
+        : (cleanAmount > 0.15 ? "#0E0D0B" : "#2D2925");
+      ctx.fillRect(x, y, bw, bh);
+
+      // Peak cap
+      ctx.fillStyle = isNoiseDominant ? "rgba(141,132,119,0.5)" : "#FF4D00";
+      ctx.fillRect(x, Math.max(0, y - 6), bw, 4);
+    }
+  }
+
+  // Draw aligned Before & After waveforms for Act III
+  function drawBeforeWave(t) {
+    const ctx = baBeforeCtx;
+    const W = 3456;
+    const H = 880;
+    const mid = H * 0.5;
+    const step = W / SAMPLES;
+    const barW = Math.max(4, step * 0.58);
+    const maxAmp = 348;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Dirty noise band rails
+    ctx.fillStyle = "rgba(120,110,96,0.16)";
+    ctx.fillRect(0, mid - 98, W, 196);
+    ctx.strokeStyle = "rgba(93,84,73,0.45)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([14, 10]);
+    ctx.beginPath();
+    ctx.moveTo(0, mid - 98);
+    ctx.lineTo(W, mid - 98);
+    ctx.moveTo(0, mid + 98);
+    ctx.lineTo(W, mid + 98);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "rgba(14,13,11,0.16)";
+    ctx.fillRect(0, mid - 1.5, W, 3);
+
+    for (let i = 0; i < SAMPLES; i++) {
+      const s = WAVE[i];
+      const bx = i * step + (step - barW) * 0.5;
+      const jitter = Math.sin(t * 16 + i * 1.1) * 5;
+      const top = s.rawTop * maxAmp + s.dcDrift * 40 + (s.env < 0.04 ? jitter : 0);
+      const bot = s.rawBot * maxAmp - s.dcDrift * 40 - (s.env < 0.04 ? jitter : 0);
+
+      if (s.env < 0.04) {
+        ctx.fillStyle = s.isClick ? "#5B4A3E" : "#8D8477";
+        ctx.fillRect(bx, mid - Math.max(8, top), barW, Math.max(16, top + bot));
+      } else {
+        ctx.fillStyle = "#9E9486";
+        ctx.fillRect(bx, mid - top, barW, top + bot);
+        ctx.fillStyle = "#2E2A25";
+        const ct = s.cleanTop * maxAmp * 0.92;
+        const cb = s.cleanBot * maxAmp * 0.92;
+        ctx.fillRect(bx, mid - ct, barW, ct + cb);
+      }
+    }
+  }
+
+  function drawAfterWave(collapseU) {
+    const ctx = baAfterCtx;
+    const W = 3456;
+    const H = 880;
+    const mid = H * 0.5;
+    const step = W / SAMPLES;
+    const barW = Math.max(4, step * 0.58);
+    const maxAmp = 348 * (1 - collapseU);
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Surgical zero silence line
+    ctx.fillStyle = "#FF4D00";
+    ctx.fillRect(0, mid - 2, W, 4);
+
+    for (let i = 0; i < SAMPLES; i++) {
+      const s = WAVE[i];
+      const bx = i * step + (step - barW) * 0.5;
+      if (s.env < 0.04 || collapseU > 0.98) {
+        ctx.fillStyle = "#FF4D00";
+        ctx.fillRect(bx, mid - 2, barW + 1, 4);
+      } else {
+        const ct = s.cleanTop * maxAmp;
+        const cb = s.cleanBot * maxAmp;
+        ctx.fillStyle = "#F3EFE7";
+        ctx.fillRect(bx, mid - ct, barW, ct + cb);
+        const rmsH = s.cleanRms * maxAmp;
+        ctx.fillStyle = "#FF4D00";
+        ctx.fillRect(bx, mid - rmsH, barW, rmsH * 2);
+      }
+    }
+  }
+
+  // Format MM:SS.cc cleanly
+  function formatTime(sec) {
+    const c = clamp(sec, 0, DURATION);
+    const whole = Math.floor(c);
+    const cs = Math.floor((c - whole + 0.0001) * 100);
+    return `00:${String(whole).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+  }
+
+  function formatClock(sec) {
+    const c = Math.max(0, sec);
+    const whole = Math.floor(c);
+    const cs = Math.floor((c - whole + 0.0001) * 100);
+    return `00:${String(whole).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+  }
+
+  // ---- Pure deterministic render(t) function ----
+  function render(rawT) {
+    const t = clamp(rawT, 0, DURATION);
+
+    // Determine active act index (0..3) and frame polarity (dark vs paper)
+    const isPaperChrome = t >= 1.59 && t < 5.52;
+    const chromeColor = isPaperChrome ? "#0E0D0B" : "#F3EFE7";
+    const chromeRuleColor = isPaperChrome ? "rgba(14,13,11,0.16)" : "rgba(243,239,231,0.18)";
+    const gridColor = isPaperChrome ? "rgba(14,13,11,0.05)" : "rgba(243,239,231,0.045)";
+
+    chrome.style.color = chromeColor;
+    chromeRules.forEach((r) => (r.style.background = chromeRuleColor));
+    gridCols.forEach((c) => (c.style.background = gridColor));
+    grainEl.style.mixBlendMode = isPaperChrome ? "multiply" : "overlay";
+    grainEl.style.opacity = isPaperChrome ? "0.055" : "0.06";
+
+    const activeAct = t < 2.45 ? 0 : t < 5.55 ? 1 : t < 7.80 ? 2 : 3;
+    pips.forEach((p, idx) => p.classList.toggle("active", idx === activeAct));
+    const tcStr = `${formatTime(t)} / 00:10.00`;
+    chromeTc.textContent = tcStr;
+    chromeDarkTc.textContent = tcStr;
+    chromeDarkSplit.style.opacity = "0";
+
+    if (activeAct === 0) {
+      chromeLeftTop.textContent = "HUSH · LAUNCH FILM";
+      chromeLeftBot.textContent = t < 1.55 ? "RAW SIGNAL · UNPROCESSED" : "PROBLEM · ACOUSTIC NOISE";
+      chromeRightBot.textContent = "1920 × 1080 · 120 BPM";
+    } else if (activeAct === 1) {
+      chromeLeftTop.textContent = "HUSH STUDIO · LIVE";
+      chromeLeftBot.textContent = t < 4.3 ? "INTERVIEW_EP04.WAV · RAW" : "VOICE ISOLATION · ACTIVE";
+      chromeRightBot.textContent = "48 KHZ · 24-BIT · MONO";
+    } else if (activeAct === 2) {
+      chromeLeftTop.textContent = "HUSH · COMPARISON";
+      chromeLeftBot.textContent = "SAME TAKE · SIDE BY SIDE";
+      chromeRightBot.textContent = "-22.4 dB → -74.2 dB";
+    } else {
+      chromeLeftTop.textContent = "HUSH · STUDIO QUIET";
+      chromeLeftBot.textContent = "© HUSH AUDIO LABS";
+      chromeRightBot.textContent = "RELEASE 01 · 2026";
+    }
+
+    // Visibility gating for acts
+    act1.style.opacity = t < 2.75 ? "1" : "0";
+    act2.style.opacity = t >= 2.38 && t < 5.82 ? "1" : "0";
+    act3.style.opacity = t >= 5.45 && t < 8.05 ? "1" : "0";
+    act4.style.opacity = t >= 7.72 ? "1" : "0";
+
+    // =========================================================
+    // ACT I (0.00s → 2.65s)
+    // =========================================================
+    if (t < 2.75) {
+      // Sub-beat 1A: GREAT TAKE. immediately bold at frame 0
+      const gEnter = easeOutQuart(seg(t, 0.0, 0.22));
+      const tEnter = easeOutQuart(seg(t, 0.04, 0.28));
+      const bury = easeOutQuart(seg(t, 0.65, 1.18));
+      const shakeX = bury > 0.1 ? (hash1(Math.floor(t * 36) + 1) - 0.5) * 8 * bury : 0;
+
+      act1Great.style.transform = `translate3d(0, ${(1 - gEnter) * 12}%, 0)`;
+      act1Take.style.transform = `translate3d(0, ${(1 - tEnter) * 26}%, 0)`;
+      act1HeroType.style.opacity = (1 - bury * 0.68).toFixed(3);
+      act1HeroType.style.transform = `translate3d(${shakeX.toFixed(1)}px, 0, 0)`;
+      act1Submeta.style.opacity = (1 - bury * 0.5).toFixed(3);
+
+      drawAct1Wave(t);
+
+      // Noise floor meter climb
+      const dbProgress = easeOutCubicLike(seg(t, 0.35, 1.38));
+      const dbVal = lerp(-38.2, -19.4, dbProgress) + (bury > 0.1 ? Math.sin(t * 38) * 0.6 : 0);
+      act1DbVal.textContent = `${dbVal.toFixed(1)} dB`;
+      const litCount = Math.round(lerp(9, 32, dbProgress) + (bury > 0.1 ? Math.sin(t * 30) * 1.5 : 0));
+      for (let i = 0; i < act1Segs.length; i++) {
+        if (i < litCount) {
+          act1Segs[i].style.background = i > 20 ? "#FF4D00" : "#F3EFE7";
+        } else {
+          act1Segs[i].style.background = "rgba(243,239,231,0.1)";
+        }
+      }
+
+      // Brutalist stamps slamming in
+      const animStamp = (node, startT, xFrom, yFrom) => {
+        if (t < startT) {
+          node.style.opacity = "0";
+          return;
+        }
+        const u = seg(t, startT, startT + 0.24);
+        const s = springSnap(u, 13, 0.72);
+        const jitDecay = Math.max(0, 1 - (t - startT) * 1.6);
+        const jx = (hash1(Math.floor(t * 42) + startT * 100) - 0.5) * (6 + 10 * jitDecay);
+        const jy = (hash1(Math.floor(t * 42) + startT * 130) - 0.5) * (4 + 8 * jitDecay);
+        node.style.opacity = "1";
+        node.style.transform = `translate3d(${((1 - s) * xFrom + jx).toFixed(1)}px, ${((1 - s) * yFrom + jy).toFixed(1)}px, 0) scale(${lerp(1.12, 1.0, s).toFixed(4)})`;
+      };
+      animStamp(stampHum, 0.66, -140, 26);
+      animStamp(stampHiss, 0.90, 140, -24);
+      animStamp(stampStatic, 1.14, 0, 110);
+
+      // Sharp polarity wipe onto tactile off-white paper (1.48s -> 1.66s)
+      const wipe = easeInOutQuart(seg(t, 1.48, 1.68));
+      const wipePct = (1 - wipe) * 100;
+      act1Paper.style.clipPath = `inset(0 ${wipePct.toFixed(3)}% 0 0)`;
+      if (wipe > 0.005 && wipe < 0.995) {
+        act1WipeEdge.style.opacity = "1";
+        act1WipeEdge.style.left = `${(wipe * STAGE_W - 9).toFixed(1)}px`;
+      } else {
+        act1WipeEdge.style.opacity = "0";
+      }
+
+      // Act 1B typography & match-cut ribbon (already rising cleanly inside wipe curtain)
+      const b1 = easeOutQuint(seg(t, 1.44, 1.78));
+      const b2 = easeOutQuint(seg(t, 1.50, 1.88));
+      const exitOut = easeInCubic(seg(t, 2.26, 2.55));
+      act1bLine1.style.transform = `translate3d(0, ${((1 - b1) * 105 - exitOut * 115).toFixed(2)}%, 0)`;
+      act1bLine2.style.transform = `translate3d(0, ${((1 - b2) * 105 - exitOut * 125).toFixed(2)}%, 0)`;
+      act1bSpecs.style.opacity = ((easeOutQuart(seg(t, 1.72, 2.02))) * (1 - exitOut)).toFixed(3);
+      act1bSpecs.style.transform = `translate3d(${((1 - easeOutQuart(seg(t, 1.72, 2.02))) * 40).toFixed(1)}px, 0, 0)`;
+
+      // Ribbon match-cut moves toward editor waveform slot
+      const mc = easeInOutQuart(seg(t, 2.26, 2.66));
+      act1bRibbonWrap.style.transform = `translate3d(${(mc * 248).toFixed(1)}px, ${(-mc * 398).toFixed(1)}px, 0) scaleX(${lerp(1, 1475 / 1728, mc).toFixed(4)}) scaleY(${lerp(1, 486 / 224, mc).toFixed(4)})`;
+      act1bRibbonWrap.style.transformOrigin = "left top";
+      if (t >= 1.46) drawAct1bRibbon(t);
+    }
+
+    // =========================================================
+    // ACT II (2.38s → 5.82s)
+    // =========================================================
+    if (t >= 2.38 && t < 5.82) {
+      // Editor chassis snaps cleanly into view
+      const edIn = springSnap(seg(t, 2.38, 2.82), 11, 0.78);
+      const edOut = easeInOutQuart(seg(t, 5.42, 5.76));
+      editor.style.opacity = (clamp(seg(t, 2.38, 2.52), 0, 1) * (1 - edOut)).toFixed(3);
+      if (t >= 2.82 && edOut === 0) {
+        editor.style.transform = "none";
+      } else {
+        editor.style.transform = `translate3d(0, ${((1 - edIn) * 44).toFixed(1)}px, 0) scale(${(lerp(0.955, 1.0, edIn) * lerp(1, 1.055, edOut)).toFixed(4)})`;
+      }
+
+      // Playhead glides continuously across real recording
+      const playheadU = lerp(0.08, 0.88, seg(t, 2.40, 5.75));
+      const editorTime = 12.40 + (t - 2.40) * 1.05;
+      edTimecode.textContent = formatClock(editorTime);
+
+      // Toggle click timing
+      const clickT = 4.30;
+      const isClicked = t >= 4.32;
+      const switchSpring = isClicked ? springSnap(seg(t, clickT + 0.02, clickT + 0.26), 14, 0.68) : 0;
+
+      // Hover focus ring before click
+      const hoverOn = seg(t, 4.08, 4.22);
+      const hoverOff = seg(t, 4.55, 4.78);
+      nrFocusRing.style.opacity = (hoverOn * (1 - hoverOff) * 0.88).toFixed(3);
+      nrFocusRing.style.transform = `scale(${lerp(1.08, 1.0, hoverOn).toFixed(4)})`;
+
+      // Toggle visual state
+      nrSwitchFill.style.opacity = clamp(switchSpring, 0, 1).toFixed(3);
+      const thumbX = switchSpring * 72;
+      nrThumb.style.transform = `translate3d(${thumbX.toFixed(2)}px, 0, 0)`;
+      nrThumbDot.style.background = isClicked ? "#FF4D00" : "#0E0D0B";
+      nrLabelOn.style.opacity = clamp((switchSpring - 0.3) * 1.8, 0, 1).toFixed(3);
+      nrLabelOff.style.opacity = clamp(1 - switchSpring * 2.2, 0, 0.78).toFixed(3);
+
+      // Concentric click ripples
+      const drawRipple = (node, offset) => {
+        const ru = seg(t, clickT + offset, clickT + offset + 0.50);
+        if (ru <= 0 || ru >= 1) {
+          node.style.opacity = "0";
+          return;
+        }
+        const e = easeOutQuart(ru);
+        node.style.opacity = ((1 - ru) * 0.85).toFixed(3);
+        node.style.transform = `scale(${lerp(0.55, 2.35, e).toFixed(4)})`;
+      };
+      drawRipple(nrRipple1, 0.0);
+      drawRipple(nrRipple2, 0.08);
+
+      // Left-to-right Hush cleanup sweep beam
+      const sweepU = easeInOutCubic(seg(t, 4.44, 5.34));
+      drawEditorWave(t, sweepU, playheadU);
+
+      // Callout badges above pause gap 1 (u ≈ 0.31)
+      const calloutPass = seg(sweepU, 0.25, 0.34);
+      edNoiseCallout.style.opacity = (easeOutQuart(seg(t, 2.86, 3.16)) * (1 - calloutPass)).toFixed(3);
+      edCleanCallout.style.opacity = (calloutPass * easeOutQuart(seg(t, 4.65, 4.92))).toFixed(3);
+
+      // Live FFT spectrum reacts smoothly with cleanup progress
+      drawEditorFft(t, sweepU);
+
+      // Track & dock status transitions
+      const fxOn = sweepU > 0.04;
+      thFxBtn.style.background = fxOn ? "#FF4D00" : "#FAF7F2";
+      thFxBtn.style.borderColor = "#0E0D0B";
+      edStatusChip.textContent = sweepU > 0.92 ? "STUDIO CLEAN" : fxOn ? "ISOLATING..." : "RAW INPUT";
+      edStatusChip.style.background = fxOn ? "#FF4D00" : "transparent";
+      edStatusChip.style.color = fxOn ? "#0E0D0B" : "#F3EFE7";
+      edStatusChip.style.borderColor = fxOn ? "#FF4D00" : "rgba(243,239,231,0.28)";
+
+      nrModeTag.textContent = isClicked ? "ACTIVE · AI" : "STANDBY";
+      nrModeTag.style.color = isClicked ? "#FF4D00" : "#5E574D";
+      statsEngineTag.textContent = sweepU > 0.92 ? "CLEANED" : fxOn ? "PROCESSING" : "BYPASSED";
+      statsEngineTag.style.color = fxOn ? "#FF4D00" : "#5E574D";
+
+      // Synchronized metrics
+      const redAmt = Math.round(sweepU * 96);
+      redFill.style.width = `${redAmt}%`;
+      redPct.textContent = `${redAmt}%`;
+
+      const floorDb = lerp(-22.4, -74.2, sweepU);
+      const clarity = Math.round(lerp(41, 99, sweepU));
+      statFloor.textContent = floorDb.toFixed(1);
+      statFloor.classList.toggle("hot", sweepU > 0.45);
+      thFloorVal.textContent = floorDb.toFixed(1);
+      thFloorVal.style.color = sweepU > 0.45 ? "#FF4D00" : "#0E0D0B";
+      statClarity.textContent = `${clarity}%`;
+      statClarity.classList.toggle("hot", sweepU > 0.72);
+
+      const pPct = Math.round(sweepU * 100);
+      procFill.style.width = `${pPct}%`;
+      procFill.style.background = sweepU > 0.9 ? "#FF4D00" : "#0E0D0B";
+      procPct.textContent = `${pPct}%`;
+      procLabel.textContent = sweepU > 0.92 ? "CLEANED · COMPLETE" : fxOn ? "REMOVING ROOM NOISE" : "AWAITING PROCESSING";
+
+      // Live vertical VU peak meter driven by ACTUAL waveform energy at playhead!
+      const sampleIdx = clamp(Math.floor(playheadU * (SAMPLES - 1)), 0, SAMPLES - 1);
+      const ws = WAVE[sampleIdx];
+      const isCleanedAtHead = sweepU > playheadU;
+      const meterLevel = isCleanedAtHead ? ws.cleanTop : ws.rawTop;
+      const peakDb = clamp(20 * Math.log10(Math.max(0.004, meterLevel)) - 1.5, -48, -0.4);
+      thPeakVal.textContent = `PK ${peakDb.toFixed(1)} dB`;
+
+      const litL = Math.round(clamp(meterLevel * 15, 0, 16));
+      const litR = Math.round(clamp((meterLevel * 0.92 + 0.04 * Math.sin(t * 20)) * 15, 0, 16));
+      for (let i = 0; i < 16; i++) {
+        vuSegsL[i].style.background = i < litL ? (i > 12 ? "#FF4D00" : "#0E0D0B") : "rgba(14,13,11,0.1)";
+        vuSegsR[i].style.background = i < litR ? (i > 12 ? "#FF4D00" : "#0E0D0B") : "rgba(14,13,11,0.1)";
+      }
+
+      // Precision Bezier cursor choreography
+      // Enters top-right (1540, 340) -> curves smoothly over waveform -> lands on toggle (562, 839) -> clicks -> exits bottom-right
+      if (t >= 3.16 && t <= 5.26) {
+        let cx = 0;
+        let cy = 0;
+        let cScale = 1;
+        let cAlpha = 1;
+
+        if (t < 4.16) {
+          const u = easeInOutCubic(seg(t, 3.16, 4.16));
+          // Quadratic Bezier path for organic human wrist arc
+          const p0x = 1580, p0y = 330;
+          const p1x = 1140, p1y = 660;
+          const p2x = TOGGLE_TARGET_X, p2y = TOGGLE_TARGET_Y;
+          const mu = 1 - u;
+          cx = mu * mu * p0x + 2 * mu * u * p1x + u * u * p2x;
+          cy = mu * mu * p0y + 2 * mu * u * p1y + u * u * p2y;
+          cAlpha = easeOutQuart(seg(t, 3.16, 3.36));
+        } else if (t < 4.72) {
+          cx = TOGGLE_TARGET_X;
+          cy = TOGGLE_TARGET_Y;
+          // Crisp click press down & release right at t = 4.30
+          const pressDown = easeOutQuart(seg(t, 4.26, 4.33));
+          const pressUp = easeOutQuart(seg(t, 4.35, 4.46));
+          cScale = 1 - 0.16 * pressDown * (1 - pressUp);
+        } else {
+          const u = easeInOutCubic(seg(t, 4.70, 5.18));
+          const p0x = TOGGLE_TARGET_X, p0y = TOGGLE_TARGET_Y;
+          const p1x = 468, p1y = 950;
+          const p2x = 410, p2y = 1140;
+          const mu = 1 - u;
+          cx = mu * mu * p0x + 2 * mu * u * p1x + u * u * p2x;
+          cy = mu * mu * p0y + 2 * mu * u * p1y + u * u * p2y;
+          cAlpha = 1 - seg(t, 4.98, 5.18);
+        }
+
+        cursorEl.style.opacity = cAlpha.toFixed(3);
+        cursorEl.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) scale(${cScale.toFixed(3)})`;
+      } else {
+        cursorEl.style.opacity = "0";
+      }
+    }
+
+    // =========================================================
+    // ACT III (5.45s → 8.05s) — CLEAR VISUAL BEFORE / AFTER
+    // =========================================================
+    if (t >= 5.45 && t < 8.05) {
+      // Wiper split percentage (0% = full AFTER rich-black screen, 50% = exact half/half)
+      let splitPct = 50;
+      if (t < 6.02) {
+        splitPct = lerp(88, 50, easeOutQuart(seg(t, 5.52, 6.02)));
+      } else if (t < 6.68) {
+        splitPct = 50;
+      } else if (t < 7.58) {
+        splitPct = lerp(50, 0, easeInOutQuart(seg(t, 6.68, 7.58)));
+      } else {
+        splitPct = 0;
+      }
+
+      baAfter.style.clipPath = `inset(0 0 0 ${splitPct.toFixed(3)}%)`;
+      baDivider.style.left = `${(splitPct / 100) * STAGE_W}px`;
+      const dividerVis = splitPct > 0.4 ? 1 : seg(splitPct, 0, 0.4);
+      baDivider.style.opacity = dividerVis.toFixed(3);
+
+      // Split-polarity chrome mirror matches the orange divider cleanly!
+      if (t >= 5.52 && splitPct > 0.2) {
+        chromeDarkSplit.style.opacity = "1";
+        chromeDarkSplit.style.clipPath = `inset(0 ${(100 - splitPct).toFixed(3)}% 0 0)`;
+      }
+
+      // Gentle entrance of labels
+      const headIn = easeOutQuint(seg(t, 5.62, 6.02));
+      const headOut = easeInCubic(seg(t, 7.42, 7.72));
+      baHeadBefore.style.transform = `translate3d(0, ${((1 - headIn) * 28).toFixed(1)}px, 0)`;
+      baHeadAfter.style.transform = `translate3d(0, ${((1 - headIn) * 28 - headOut * 36).toFixed(1)}px, 0)`;
+      baHeadAfter.style.opacity = (1 - headOut).toFixed(3);
+      baFootAfter.style.opacity = (1 - headOut).toFixed(3);
+      baNoteAfter1.style.opacity = (headIn * (1 - headOut)).toFixed(3);
+      baNoteBefore1.style.opacity = headIn.toFixed(3);
+      baHandleTag.style.opacity = (t < 6.85 ? 1 : 1 - seg(t, 6.85, 7.08)).toFixed(3);
+
+      // Subtle collapse of purified waveform right as Act III hands off to Act IV horizon
+      const morphCollapse = easeInOutCubic(seg(t, 7.50, 7.82));
+      drawBeforeWave(t);
+      drawAfterWave(morphCollapse);
+    }
+
+    // =========================================================
+    // ACT IV (7.72s → 10.00s) — CONFIDENT BRAND LOCKUP
+    // =========================================================
+    if (t >= 7.72) {
+      // Unbroken hot-orange horizon line seamlessly inherited from Act III's purified baseline
+      const hShrink = easeInOutCubic(seg(t, 7.74, 8.16));
+      act4Horizon.style.transform = `translateX(-50%) scaleX(${lerp(1, 0.08, hShrink).toFixed(4)})`;
+      act4Horizon.style.opacity = (1 - seg(t, 8.08, 8.26)).toFixed(3);
+
+      // Emblem pops cleanly with Swiss spring
+      const emU = seg(t, 7.96, 8.42);
+      const emS = springSnap(emU, 10.5, 0.72);
+      hushEmblem.style.opacity = clamp(seg(t, 7.96, 8.12), 0, 1).toFixed(3);
+      hushEmblem.style.transform = `scale(${lerp(0.62, 1.0, emS).toFixed(4)}) translate3d(0, ${((1 - emS) * 28).toFixed(1)}px, 0)`;
+
+      // Animated equalizer bars inside the Hush emblem -> calm breathing silence
+      const barSpecs = [
+        [38, 48, 8.02],
+        [14, 96, 8.08],
+        [32, 60, 8.14],
+        [48, 28, 8.20]
+      ];
+      barSpecs.forEach(([y0, h0, st], idx) => {
+        const bu = springSnap(seg(t, st, st + 0.36), 12, 0.7);
+        const calmBreath = t > 8.6 ? 1 + 0.04 * Math.sin((t - 8.6) * 3.1 + idx * 0.9) : 1;
+        const h = Math.max(4, h0 * bu * calmBreath);
+        const y = 62 - h * 0.5;
+        hmBars[idx].setAttribute("y", y.toFixed(2));
+        hmBars[idx].setAttribute("height", h.toFixed(2));
+      });
+      const dashU = easeOutExpo(seg(t, 8.24, 8.56));
+      hmDash.setAttribute("width", (20 * dashU).toFixed(2));
+      hmDash.setAttribute("opacity", clamp(dashU * 1.4, 0, 1).toFixed(2));
+
+      // Staggered baseline reveal of wordmark H-u-s-h
+      wmChars.forEach((ch, idx) => {
+        const cu = easeOutQuint(seg(t, 7.98 + idx * 0.038, 8.42 + idx * 0.038));
+        ch.style.transform = `translate3d(0, ${((1 - cu) * 108).toFixed(2)}%, 0)`;
+      });
+
+      // Rule expands outward from center
+      const ruleU = easeOutExpo(seg(t, 8.34, 8.78));
+      act4Rule.style.transform = `scaleX(${ruleU.toFixed(4)})`;
+      act4Rule.style.opacity = clamp(ruleU * 1.6, 0, 1).toFixed(3);
+
+      // Tagline reveal
+      const tagU = easeOutQuint(seg(t, 8.48, 8.94));
+      act4TagInner.style.transform = `translate3d(0, ${((1 - tagU) * 112).toFixed(2)}%, 0)`;
+
+      // CTA & Pillars settle cleanly
+      const ctaU = easeOutQuart(seg(t, 8.66, 9.08));
+      act4CtaRow.style.opacity = ctaU.toFixed(3);
+      act4CtaRow.style.transform = `translate3d(0, ${((1 - ctaU) * 22).toFixed(1)}px, 0)`;
+
+      const pilU = easeOutQuart(seg(t, 8.80, 9.22));
+      act4Pillars.style.opacity = pilU.toFixed(3);
+      act4Pillars.style.transform = `translate3d(0, ${((1 - pilU) * 14).toFixed(1)}px, 0)`;
+    }
+  }
+
+  function easeOutCubicLike(u) {
+    return 1 - Math.pow(1 - u, 3);
+  }
+
+  // ---- Deterministic capture API + automatic smooth looping ----
+  let frozen = false;
+  let rafId = null;
+  let startWall = null;
+  let currentTime = 0;
+
+  function loop(now) {
+    if (frozen) return;
+    if (startWall === null) startWall = now - currentTime * 1000;
+    currentTime = ((now - startWall) / 1000) % DURATION;
+    render(currentTime);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  window.DURATION = DURATION;
+  window.seek = function seek(seconds) {
+    frozen = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    const parsed = Number(seconds);
+    currentTime = Number.isFinite(parsed) ? clamp(parsed, 0, DURATION) : 0;
+    render(currentTime);
+    return currentTime;
+  };
+
+  window.play = function play() {
+    if (!frozen && rafId !== null) return;
+    frozen = false;
+    startWall = null;
+    rafId = requestAnimationFrame(loop);
+  };
+
+  // Paint frame 0 synchronously, then start looping automatically
+  render(0);
+  rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

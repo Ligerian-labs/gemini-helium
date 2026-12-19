@@ -1,0 +1,30 @@
+{
+  "key": "02_SVG__gemini-helium-high",
+  "seconds": 10,
+  "errors": [],
+  "external": [],
+  "info": {
+    "w": 1920,
+    "h": 1080,
+    "seek": false,
+    "svg": true,
+    "smil": 870,
+    "groups": 99,
+    "canvases": []
+  },
+  "autoMotion": true,
+  "frozen": true,
+  "repeatable": false,
+  "loopBoundary": false,
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "r_frame_rate": "30/1",
+    "duration": "10.000000",
+    "nb_frames": "300",
+    "side_data_list": [
+      {}
+    ]
+  },
+  "ok": true
+}

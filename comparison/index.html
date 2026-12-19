@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Helium vs Neon · Motion studies 57</title>
+    <link rel="stylesheet" href="screen.css" />
+    <script defer src="data.js"></script>
+    <script defer src="player.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="brand" href="../index.html"
+          ><svg
+            width="35"
+            height="35"
+            viewBox="0 0 40 40"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.6"
+            aria-hidden="true"
+          >
+            <ellipse
+              cx="20"
+              cy="20"
+              rx="8"
+              ry="18"
+              transform="rotate(42 20 20)"
+            />
+            <ellipse
+              cx="20"
+              cy="20"
+              rx="8"
+              ry="18"
+              transform="rotate(-42 20 20)"
+            />
+            <circle cx="20" cy="20" r="2" fill="currentColor" /></svg
+          >Motion studies</a
+        >
+        <nav>
+          <a href="report.html">Report ↗</a>
+          <a href="../screenshots/index.html">Screenshots ↗</a>
+          <a href="../research.html">Research ↗</a>
+          <a href="../briefs/scorecard.csv" download>Scores ↓</a>
+        </nav>
+      </header>
+      <div class="intro">
+        <div>
+          <small
+            >Film 57 &nbsp;/&nbsp; Five briefs &nbsp;·&nbsp; 15 sessions</small
+          >
+          <h1>Helium <i>vs</i> Neon</h1>
+        </div>
+        <a class="reel" href="comparison.mp4"
+          ><svg
+            width="12"
+            height="14"
+            viewBox="0 0 12 14"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M1 0L12 7 1 14Z" /></svg
+          >Watch all five <span>00:55</span></a
+        >
+      </div>
+      <nav id="tabs" aria-label="Select study"></nav>
+      <section id="viewer" aria-label="Synchronized comparison">
+        <div class="grid" id="panels"></div>
+        <div class="controls">
+          <button id="play">▶ Play all</button>
+          <button
+            id="prev"
+            title="Previous frame (←)"
+            aria-label="Previous frame"
+          >
+            −1
+          </button>
+          <button id="next" title="Next frame (→)" aria-label="Next frame">
+            +1
+          </button>
+          <input
+            id="scrub"
+            type="range"
+            min="0"
+            max="299"
+            step="1"
+            value="0"
+            aria-label="Frame"
+          />
+          <output id="time" for="scrub"></output>
+          <button id="rate" title="Playback speed">1×</button>
+          <button id="sync" title="Restart from frame zero">↺ Restart</button>
+        </div>
+        <div id="events" hidden>
+          <span>TokenMeter</span> <button data-frame="60">060 · Long doc</button
+          ><button data-frame="151">151 · Error</button
+          ><button data-frame="162">162 · Recovery</button
+          ><button data-frame="259">259 · Small chat</button>
+          <button id="toggle" aria-pressed="false">+ Source</button>
+        </div>
+        <div id="source" hidden>
+          <video
+            muted
+            playsinline
+            preload="auto"
+            src="../01_REFERENCE/source.mp4"
+            aria-label="Original screen recording"
+          ></video>
+          <p>
+            Original screen recording by
+            <a href="https://flaviocopes.com/gemini-helium/">Flavio Copes ↗</a>
+          </p>
+        </div>
+      </section>
+      <section class="finding" aria-live="polite">
+        <small id="winner"></small>
+        <p id="decision"></p>
+      </section>
+      <section id="reviews" class="grid" aria-label="Assessment"></section>
+      <div id="fix" hidden>
+        <a href="repairs/helium-xhigh-dive.svg" download
+          >Download the corrected XHigh SVG ↓</a
+        >
+        &nbsp; The player and scores use the original file.
+      </div>
+      <details id="prompt">
+        <summary>Read the brief</summary>
+        <p></p>
+        <a id="exact">Full session prompt ↗</a>
+      </details>
+      <details id="all">
+        <summary>Compare all scores</summary>
+        <p id="summary"></p>
+        <div class="wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Brief</th>
+                <th>Helium High</th>
+                <th>Helium XHigh</th>
+                <th>Neon High</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p>
+          Each pair shows visual quality and timing, both out of five. Orange
+          marks my pick. Open a row to compare the films.
+        </p>
+      </details>
+      <details>
+        <summary>How the tests ran</summary>
+        <p>
+          On 19 December 2026, each setting received the same five prompts in
+          separate Antigravity conversations. Only the first included a file.
+          The clips show the models’ original code rendered locally at 1080p and
+          30 fps. There were no creative corrections or feedback rounds.
+          Fourteen sessions finished normally. The Neon WebGL run reached the
+          20-minute limit. Its last saved HTML produced all 300 frames.
+        </p>
+        <p>
+          The reference, attention and WebGL conversations resumed after an
+          interruption. Only the SVG and product tests have end-to-end times.
+          These include tool calls and queueing during concurrent runs. Each
+          score describes one attempt and reflects my judgment. My pick also
+          considers the code and the intended use. The reference similarity
+          values measure image structure after cropping out the side margins.
+          They can miss small text errors.
+        </p>
+        <p id="quota"></p>
+        <a href="report.html">Full report ↗</a> ·
+        <a href="METHOD.md">Scoring method ↗</a> ·
+        <a href="../briefs/scorecard.csv" download>Download CSV ↓</a>
+      </details>
+      <footer>
+        <a href="https://github.com/Ligerian-labs/gemini-helium">GitHub ↗</a>
+        <span>Gemini via Antigravity CLI &nbsp;·&nbsp; 19 Dec 2026</span
+        ><a href="../index.html">Codex reference builds ↗</a>
+      </footer>
+    </main>
+  </body>
+</html>

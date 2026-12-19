@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>57 • Gemini Helium research</title><link rel="stylesheet" href="assets/notes.css">
+<nav><a href="index.html">← Motion studies</a><a href="comparison/index.html">Compare models ↗</a><a href="briefs/index.html">Five prompts ↗</a></nav>
+<h1>Gemini Helium</h1>
+<small>Launch notes · 19 December 2026</small>
+<p class="lead">Google released Helium on December 18. The interesting question for motion designers is how quickly a video reference can become editable code.</p>
+<p>The launch notes below summarize published evaluations. See the <a href="comparison/index.html">15 local Antigravity sessions</a> for the same five briefs run with Helium High, Helium XHigh and Neon High. The <a href="index.html">Codex examples</a> are separate.</p>
+<section><small>01 / Model</small><h2>When to use it</h2>
+<p>Helium accepts text, video, audio, images and documents, and outputs text including code. It can write an animated SVG, a React composition or a shader. A browser or renderer turns that code into motion.</p>
+<p>At launch, the API identifier was <code>gemini-helium</code>. Google listed $1.50 per million input tokens and $7.50 per million output tokens. The roughly million-token window includes input, reasoning and output.</p>
+<p>Start at High for a focused change. Compare XHigh on intricate timing or geometry. Google recommends Neon or Carbon for complex architecture or deep debugging.</p>
+<p><a href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/">Google announcement</a> · <a href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium">Model guide</a> · <a href="https://deepmind.google/models/model-cards/gemini-helium/">Model card</a></p></section>
+<section><small>02 / Independent tests</small><h2>Strong layout results, mixed coding results</h2>
+<p><a href="https://artificialanalysis.ai/articles/gemini-helium">Artificial Analysis</a> gave Helium XHigh the highest presentation score on AA-Briefcase. This measures visual quality in documents and presentations. It says little about motion timing. Helium also produced more factual errors on their hallucination measure than Hydrogen.</p>
+<p>On December 18, <a href="https://arena.ai/leaderboard/code/webdev/models/gemini-helium-xhigh-u26j">Arena</a> ranked Helium XHigh ninth overall in web development and eighth for reference-based design. Its overall score of 1,755 was four points behind Neon, well inside Helium’s reported ±14 uncertainty.</p>
+<p><a href="https://surgehq.ai/blog/gemini-helium">Surge AI</a> reported a tie with Neon on the sudo L7 engineering test. Long instruction lists were a weak point. On <a href="https://www.vals.ai/models/google_gemini-helium">Vals AI</a>, Helium fell 19.5 percentage points behind Hydrogen in code migration.</p>
+<p><a href="https://plotly.com/blog/gemini-helium-plotly-data-analytics-bench/">Plotly</a> measured 43 correct answers out of 43 for both Helium and Hydrogen. Helium took 24 seconds per question at the median against 32 seconds for Hydrogen, yet cost more for the full run. Test actual cost per usable result.</p></section>
+<section><small>03 / Reference video</small><h2>Eleven frames make the difference</h2>
+<a href="exports/comparison.mp4"><img src="exports/comparison.jpg" alt="The calculator in the reference and the reconstruction both show the red error banner."></a>
+<p>In <a href="https://flaviocopes.com/gemini-helium/#would-i-use-helium-for-video">Flavio Copes’ test</a>, Helium, Hydrogen and Neon missed a brief error at the default setting. All three read it at 5 fps. In the <a href="01_REFERENCE/source.mp4">source recording</a>, the banner is visible at frames 151 through 161 inclusive. A sample at 5.2 seconds catches it. Samples at 5 and 6 seconds miss it.</p>
+<p>In the <a href="comparison/index.html#01_REFERENCE">local reference test</a>, all three settings reconstructed the 11-frame error and temporary $999 price. The agents could extract frames with local tools. This changes what the test measures compared with default video input.</p>
+<p>For a short, fast-changing shot in GenerateContent, set <code>media_processing</code> to <code>STATIC</code> and choose a sampling rate. <a href="https://docs.cloud.google.com/gemini/platform/models/capabilities/video-understanding">Google documents</a> 1 fps as the static default and 24 fps as the maximum. Inspect original frames when single-frame timing matters. The 5 fps result is specific to this clip.</p>
+<p><a href="https://x.com/emollick/status/2133973655617150994">Ethan Mollick’s video-to-code experiment</a> is another useful example. Treat a single successful demonstration as a starting point for a repeatable comparison.</p></section>
+<section><small>04 / Watch list</small><h2>Motion and design references</h2>
+<p>Google demos</p>
+<ul>
+<li><a href="https://www.youtube.com/watch?v=QrN2frobK_E">Flash Design Grid</a> — parallel SVG, HTML and interface variations.</li>
+<li><a href="https://www.youtube.com/watch?v=b7Nu6d5jS80">Slides Flickbook</a> — parallax and vector illustration across 34 slides.</li>
+<li><a href="https://www.youtube.com/watch?v=SiyJhsUWnyc">Balloon Arcade</a> — SVG assets generated during play.</li>
+<li><a href="https://www.youtube.com/watch?v=_omdukCkMKc">Rec League Film Room</a> — plays indexed by time in a sports video.</li>
+<li><a href="https://www.youtube.com/watch?v=D_KMlyXzBtQ">Pelican Swarm</a> — parallel browser game testing.</li>
+</ul>
+<p>Independent examples and reviews</p>
+<ul>
+<li><a href="https://www.tokrace.com/en/guides/gemini-helium-creative#pelican-anim">TOKRACE</a> — downloadable looping pelican SVG with pedal motion, plus a Three.js underwater scene.</li>
+<li><a href="https://x.com/chetaslua/status/2133962219369234707">Pelican by Chetaslua</a> — a 60-second JavaScript and GLSL film with separately generated audio.</li>
+<li><a href="https://www.youtube.com/watch?v=RaQvDrSFJ-k&amp;t=166s">Arena at 02:46</a> — building Pompeii in 3D. <a href="https://www.youtube.com/watch?v=RaQvDrSFJ-k&amp;t=589s">Jump to web design at 09:49</a>.</li>
+<li><a href="https://www.youtube.com/watch?v=Nw4ZmqaaeTg&amp;t=1248s">Bijan Bowen at 20:48</a> — rally motion simulation.</li>
+<li><a href="https://www.youtube.com/watch?v=4n86YNi7vWQ&amp;t=740s">NiceKate at 12:20</a> — penguin animation with Chinese commentary.</li>
+<li><a href="https://www.reddit.com/r/AntigravityGoogle/comments/1yoj1q7/testing_helium_vs_hydrogen_on_a_real_codebase/">One Go developer’s report</a> — a faster finish after review, with more first-pass defects.</li>
+</ul></section></html>

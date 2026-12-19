@@ -1,0 +1,24 @@
+{
+  "model": "gemini-4-neon-high",
+  "study": "03_PRODUCT",
+  "start": "2026-12-19T15:55:28.903039+00:00",
+  "prompt_sha256": "6b75bd34748554b03d0c77f8eac2ff1bb2a18faeb4ad628ffeeed22010e86cd8",
+  "deliverable": "index.html",
+  "seconds": 571.02,
+  "end": "2026-12-19T16:04:59.924703+00:00",
+  "exit_code": 0,
+  "init": {
+    "model": "gemini-4-neon-high"
+  },
+  "status": "SUCCESS",
+  "has_summary": true,
+  "usage": {
+    "input_tokens": 101617,
+    "output_tokens": 57432,
+    "thinking_tokens": 17697,
+    "cache_read_tokens": 901608,
+    "total_tokens": 159049
+  },
+  "sha256": "846fc3bd0c5409d9fff4f386565c9451b5dd89883c051474deb69f4eab478d77",
+  "bytes": 78751
+}
